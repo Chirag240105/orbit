@@ -1,8 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Button, EmptyState, ErrorState } from "../src/components/ui";
-import { ApiError, request } from "../src/lib/api";
+import { ApiError, request, saveAuthToken } from "../src/lib/api";
 import { kb, timeAgo } from "../src/lib/format";
+<<<<<<< HEAD
 import { connectionExplanation, neighborsOf, stepsOf, subjects, threeTierScene } from "../src/features/visual-learning/scenes";
+=======
+import { stepsOf, subjects, threeTierScene } from "../src/vision/scenes";
+>>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
 
 describe("ui primitives", () => {
   it("Button fires onClick and respects disabled", () => {
@@ -25,6 +29,14 @@ describe("ui primitives", () => {
 
 describe("api client", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it("sends the signed-in bearer token to the API", async () => {
+    saveAuthToken("test-jwt");
+    const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+    vi.stubGlobal("fetch", fetcher);
+    await request("GET", "/tasks");
+    expect(fetcher.mock.calls[0][1].headers.Authorization).toBe("Bearer test-jwt");
+    saveAuthToken(null);
+  });
   it("maps backend error envelopes to ApiError", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: { code: "consent_required", message: "Confirm", details: { chars: 5 } } }) }));
     await expect(request("POST", "/chat", {})).rejects.toMatchObject({ code: "consent_required", status: 409, details: { chars: 5 } });
@@ -60,6 +72,7 @@ describe("curated scene data", () => {
     const steps = stepsOf(threeTierScene).map((c) => c.step);
     expect(new Set(steps).size).toBe(steps.length);
   });
+<<<<<<< HEAD
   it("keeps the request path and connection explanations grounded in typed scene data", () => {
     const ids = new Set(threeTierScene.components.map((component) => component.id));
     expect(threeTierScene.requestFlow.every((id) => ids.has(id))).toBe(true);
@@ -69,5 +82,10 @@ describe("curated scene data", () => {
   });
   it("marks unsupported subjects explicitly", () => {
     expect(subjects.some((s) => !s.supported && !s.scene)).toBe(true);
+=======
+  it("gives every built-in subject a scene", () => {
+    expect(subjects.length).toBeGreaterThan(0);
+    expect(subjects.every((s) => s.supported && s.scene)).toBe(true);
+>>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
   });
 });

@@ -11,6 +11,8 @@ venv/
 .ruff_cache/
 *.egg-info/
 node_modules/
+vscode-extension/node_modules/
+vscode-extension/out/
 dist/
 .vite/
 coverage/
@@ -18,3 +20,6 @@ frontend/playwright-report/
 frontend/test-results/
 .tsupgrader/
 .DS_Store
+
+# Local design-review captures
+.impeccable/review/
