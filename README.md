@@ -9,6 +9,7 @@ ORBIT is intended for developers and students who want one place to work with pr
 ## Contents
 
 - [What works today](#what-works-today)
+- [Quick start](#quick-start)
 - [Features and user journey](#features-and-user-journey)
 - [Screenshots and demo](#screenshots-and-demo)
 - [Technology](#technology)
@@ -24,6 +25,10 @@ ORBIT is intended for developers and students who want one place to work with pr
 - [Limitations and roadmap](#limitations-and-roadmap)
 - [Contributing](#contributing)
 - [License and credits](#license-and-credits)
+
+## Quick start
+
+You can run ORBIT locally without Docker or an AI-provider key. Use Python 3.11 or newer and Node.js 20 or newer, set `LLM_PROVIDER=demo` and `ORBIT_DEMO_MODE=true` in `.env`, then start the FastAPI backend and Vite frontend in separate terminals. Open <http://localhost:5173> and create an account to try the workspace. The complete setup commands, including Windows PowerShell instructions, are in [Run ORBIT locally](#run-orbit-locally).
 
 ## What works today
 
@@ -232,6 +237,14 @@ orbit-personal-ai/
 
 From the repository root, copy the example file. Never commit `.env`.
 
+**Windows PowerShell**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**macOS / Linux**
+
 ```bash
 cp .env.example .env
 ```
@@ -258,16 +271,26 @@ Skip this step when using SQLite.
 
 ### 3. Install and migrate the backend
 
+**macOS / Linux**
+
 ```bash
 cd backend
 python -m venv .venv
-# macOS/Linux:
 source .venv/bin/activate
-# Windows PowerShell instead:
-# .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 alembic upgrade head
 ```
+
+**Windows PowerShell**
+
+```powershell
+Set-Location backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+If you have Python 3.11 rather than 3.12, use `py -3.11` to create the virtual environment.
 
 Alembic applies pending revisions automatically when the app starts. The explicit `alembic upgrade head` command is useful for seeing migration errors before starting the server. To migrate an already Alembic-managed database later, run `python -m app.db.migrate` from `backend/`.
 
@@ -281,14 +304,24 @@ npm ci
 npm run dev
 ```
 
+In Windows PowerShell, use `Set-Location frontend` in place of `cd frontend`; the npm commands are the same.
+
 Open [http://localhost:5173](http://localhost:5173). The Vite dev server proxies `/api` to `http://127.0.0.1:8000`.
 
 ### 5. Start the backend
 
-In another terminal, from the `backend/` directory with its virtual environment active:
+From the backend terminal in the `backend/` directory:
+
+**macOS / Linux**
 
 ```bash
 uvicorn app.main:app_factory --factory --reload --host 127.0.0.1 --port 8000
+```
+
+**Windows PowerShell**
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app_factory --factory --reload --host 127.0.0.1 --port 8000
 ```
 
 Open [http://127.0.0.1:8000/api/docs](http://127.0.0.1:8000/api/docs) for interactive API documentation. `GET /health` is a liveness endpoint; authenticated `GET /api/health` also checks database and provider reachability.
