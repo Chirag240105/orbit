@@ -6,7 +6,7 @@ test("landing page and demo login stay signed in without a delayed redirect", as
   await page.getByRole("link", { name: "Log in" }).first().click();
   await page.getByRole("button", { name: "Try the demo" }).click();
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByRole("heading", { name: "Welcome to ORBIT" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What do you want to understand today?" })).toBeVisible();
 
   await page.waitForTimeout(15_000);
   await expect(page).toHaveURL(/\/home$/);
