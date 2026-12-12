@@ -95,7 +95,10 @@ export function ConfirmDialog({ open, title, body, confirmLabel, danger, onConfi
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal?.() ?? d.setAttribute("open", "");
+    if (open && !d.open) {
+      if (typeof d.showModal === "function") d.showModal();
+      else d.setAttribute("open", "");
+    }
     if (!open && d.open) d.close?.();
   }, [open]);
   if (!open) return null;

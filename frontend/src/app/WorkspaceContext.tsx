@@ -10,7 +10,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   });
   const setActiveId = (id: number | null) => {
     set(id);
-    try { id === null ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, String(id)); } catch { /* storage unavailable */ }
+    try {
+      if (id === null) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, String(id));
+    } catch { /* storage unavailable */ }
   };
   return <C.Provider value={{ activeId, setActiveId }}>{children}</C.Provider>;
 }

@@ -5,8 +5,14 @@ from app.config import Settings
 from app.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def isolate_demo_mode_from_ci(monkeypatch):
+    monkeypatch.setenv("ORBIT_DEMO_MODE", "false")
+
+
 def make_client(**kw) -> TestClient:
-    settings = Settings(database_url="sqlite://", _env_file=None, **kw)
+    demo_mode = kw.pop("demo_mode", False)
+    settings = Settings(database_url="sqlite://", _env_file=None, demo_mode=demo_mode, **kw)
     client = TestClient(create_app(settings), raise_server_exceptions=False)
     result = client.post("/api/auth/register", json={"email": "test@example.com", "password": "test-password-123"})
     client.headers["Authorization"] = f"Bearer {result.json()['access_token']}"

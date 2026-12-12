@@ -20,6 +20,7 @@ function SkillCard({ s }: { s: Skill }) {
         <div><dt className="text-muted">Input</dt><dd className="mt-1 font-mono">{fields(s.input_schema).join(", ")}</dd></div>
         <div><dt className="text-muted">Output</dt><dd className="mt-1 font-mono">{fields(s.output_schema).join(", ")}</dd></div>
       </dl>
+      {toggle.error && <div className="mt-3"><ErrorState error={toggle.error} /></div>}
       {s.requires_files && <p className="mt-2 text-xs text-muted">Needs an authorized workspace and a selected file. Without one, ORBIT asks a clarifying question.</p>}
     </Panel>
   );

@@ -8,7 +8,7 @@ export class ApiError extends Error {
 
 const TOKEN_KEY = "orbit.accessToken";
 export const readAuthToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
-export const saveAuthToken = (token: string | null) => { try { token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ } };
+export const saveAuthToken = (token: string | null) => { try { if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ } };
 
 export async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
   let res: Response;
@@ -67,6 +67,7 @@ const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
 
 export const api = {
   health: () => request<T.Health>("GET", "/health"),
+  me: () => request<{ id: number; email: string }>("GET", "/auth/me"),
   settings: () => request<T.SettingsInfo>("GET", "/settings"),
   chat: (b: T.ChatRequest) => request<T.ChatResponse>("POST", "/chat", b),
   approveAction: (id: number) => request<{ id: number; status: string }>("POST", `/actions/${id}/approve`),

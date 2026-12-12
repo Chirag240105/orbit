@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Shell } from "./app/Shell";
 import { WorkspaceProvider } from "./app/WorkspaceContext";
 import { PageLoader } from "./components/ui";
 import { HomePage } from "./features/home/HomePage";
+import { LandingPage } from "./features/home/LandingPage";
 import "@fontsource-variable/unbounded";
 import "@fontsource-variable/sora";
 import "@fontsource-variable/figtree";
@@ -30,8 +31,11 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
       <WorkspaceProvider>
         <BrowserRouter>
           <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="login" element={<Shell />} />
+            <Route path="register" element={<Shell />} />
             <Route element={<Shell />}>
-              <Route index element={<HomePage />} />
+              <Route path="home" element={<HomePage />} />
               <Route path="chat" element={<Suspense fallback={<PageLoader />}><ChatPage /></Suspense>} />
               <Route path="projects" element={<Suspense fallback={<PageLoader />}><ProjectsPage /></Suspense>} />
               <Route path="visual" element={<Suspense fallback={<PageLoader />}><VisualLearningPage /></Suspense>} />
@@ -40,6 +44,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="tasks" element={<Suspense fallback={<PageLoader />}><TasksPage /></Suspense>} />
               <Route path="settings" element={<Suspense fallback={<PageLoader />}><SettingsPage /></Suspense>} />
             </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
       </WorkspaceProvider>

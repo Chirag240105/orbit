@@ -118,15 +118,19 @@ export function defineSystem(spec: SystemSpec): Scene {
   const pos = new Map(placed.map((p) => [p.id, [p.x - offsetX, 0.5, p.z] as [number, number, number]]));
 
   let serviceIndex = 0;
-  const components: SceneComponent[] = spec.parts.map(({ layer: _layer, color, zone, ...p }, i) => ({
-    ...p,
-    color: color ?? (p.kind === "service" ? SERVICE_COLORS[serviceIndex++ % SERVICE_COLORS.length] : KIND_COLOR[p.kind] ?? "#5fc59a"),
-    zone: zone ?? "vpc",
-    shape: SHAPE[p.kind] ?? "box",
-    size: [1.4, 0.8, 1],
-    position: pos.get(p.id)!,
-    step: i + 1,
-  }));
+  const components: SceneComponent[] = spec.parts.map((part, i) => {
+    const { color, zone, ...p } = part;
+    delete p.layer;
+    return {
+      ...p,
+      color: color ?? (p.kind === "service" ? SERVICE_COLORS[serviceIndex++ % SERVICE_COLORS.length] : KIND_COLOR[p.kind] ?? "#5fc59a"),
+      zone: zone ?? "vpc",
+      shape: SHAPE[p.kind] ?? "box",
+      size: [1.4, 0.8, 1],
+      position: pos.get(p.id)!,
+      step: i + 1,
+    };
+  });
   return { id: spec.id, title: spec.title, description: spec.description, overview: spec.overview, components };
 }
 

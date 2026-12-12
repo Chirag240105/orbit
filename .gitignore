@@ -16,6 +16,9 @@ vscode-extension/out/
 dist/
 .vite/
 coverage/
+frontend/playwright-report/
+frontend/test-results/
+.tsupgrader/
 .DS_Store
 
 # Local design-review captures

@@ -357,3 +357,31 @@ export const kindOf = (c: SceneComponent): ComponentKind =>
   c.kind ?? (c.shape === "cylinder" ? "database" : c.shape === "sphere" ? "user" : "service");
 
 export const stepsOf = (s: Scene) => [...s.components].sort((a, b) => a.step - b.step);
+
+export function neighborsOf(scene: Scene, componentId: string): Set<string> {
+  const component = scene.components.find((part) => part.id === componentId);
+  if (!component) return new Set();
+  return new Set([
+    componentId,
+    ...component.connectsTo,
+    ...scene.components.filter((part) => part.connectsTo.includes(componentId)).map((part) => part.id),
+  ]);
+}
+
+export function findFlowPath(scene: Scene, fromId: string, toId: string): string[] | null {
+  const queue: string[][] = [[fromId]];
+  const visited = new Set([fromId]);
+  const byId = new Map(scene.components.map((component) => [component.id, component]));
+  while (queue.length) {
+    const path = queue.shift()!;
+    const lastId = path[path.length - 1];
+    if (lastId === toId) return path;
+    for (const nextId of byId.get(lastId)?.connectsTo ?? []) {
+      if (!visited.has(nextId) && byId.has(nextId)) {
+        visited.add(nextId);
+        queue.push([...path, nextId]);
+      }
+    }
+  }
+  return null;
+}

@@ -2,6 +2,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -17,5 +18,5 @@ export default defineConfig({
       },
     },
   },
-  test: { environment: "jsdom", setupFiles: ["./tests/setup.ts"], globals: true },
+  test: { environment: "jsdom", setupFiles: ["./tests/setup.ts"], globals: true, exclude: [...configDefaults.exclude, "e2e/**"] },
 });

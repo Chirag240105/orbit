@@ -1,13 +1,13 @@
 import { useSearchParams, useLocation } from "react-router-dom";
 import { Search, MessageSquareText, Github } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, EmptyState, PageHeader, Panel, inputCls } from "../components/ui";
 import { ApiError, api } from "../lib/api";
 import { GestureGuide, HandPreview, useHandTracking, type HandTrackState } from "./CameraPanel";
 import { SceneCanvas } from "./SceneCanvas";
 import { sceneFromGenerated } from "./layout";
-import { createTopicScene, kindLabels, kindOf, matchCuratedSubject, stepsOf, subjects, type Scene } from "./scenes";
+import { createTopicScene, findFlowPath, kindLabels, kindOf, matchCuratedSubject, neighborsOf, stepsOf, subjects, type Scene } from "./scenes";
 import { FloatingExplainChat, type ComponentContext } from "./ExplainDrawer";
 
 const SUGGESTIONS = ["Uber", "Netflix", "WhatsApp", "Zomato", "Spotify", "Slack", "Kubernetes", "Stock exchange"];
@@ -153,6 +153,8 @@ export function VisualLearningPage() {
   const [resetKey, setResetKey] = useState(0);
   const [ready, setReady] = useState(false);
   const [learning, setLearning] = useState<number | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [viewMode, setViewMode] = useState<"3d" | "diagram">("3d");
   const [gestureStatus, setGestureStatus] = useState("");
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [topic, setTopic] = useState("");
@@ -166,6 +168,7 @@ export function VisualLearningPage() {
   const handTrackRef = useRef<HandTrackState | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const handCursor = useRef<HTMLDivElement>(null);
+  const tourPanel = useRef<HTMLDivElement>(null);
   const fullscreen = useFullscreen(stage);
   const subject = customScene
     ? { id: customScene.id, title: customScene.title, supported: true, scene: customScene }
@@ -176,8 +179,38 @@ export function VisualLearningPage() {
   const byId = Object.fromEntries((scene?.components ?? []).map((c) => [c.id, c]));
   const incoming = sel ? (scene?.components ?? []).filter((c) => c.connectsTo.includes(sel.id)) : [];
   const flowCount = (scene?.components ?? []).reduce((n, c) => n + c.connectsTo.length, 0);
-  const goStep = (i: number) => { setLearning(i); setSelected(steps[i].id); setIsolated(null); };
-  const choose = (id: string) => { setSelected(id); setLearning(null); };
+  const relatedIds = scene && selected ? neighborsOf(scene, selected) : new Set((scene?.components ?? []).map((c) => c.id));
+  const compareItems = compareIds.map((id) => scene?.components.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c);
+  const addToCompare = (id: string) => setCompareIds((current) => current.includes(id) || current.length >= 3 ? current : [...current, id]);
+  const startNodeDrag = (event: DragEvent<HTMLElement>, id: string) => {
+    event.dataTransfer.setData("application/orbit-node", id);
+    event.dataTransfer.effectAllowed = "copy";
+  };
+  const handleCompareDrop = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    const id = event.dataTransfer.getData("application/orbit-node");
+    if (scene?.components.some((c) => c.id === id)) addToCompare(id);
+  };
+  const compareFlow = (fromId: string, toId: string) => {
+    if (!scene) return "";
+    const forward = findFlowPath(scene, fromId, toId);
+    if (forward) return `Data flow: ${forward.map((id) => byId[id]?.label ?? id).join(" → ")}`;
+    const reverse = findFlowPath(scene, toId, fromId);
+    if (reverse) return `Data flow (opposite compare order): ${reverse.map((id) => byId[id]?.label ?? id).join(" → ")}`;
+    return "No data-flow path is defined between these nodes.";
+  };
+  const goStep = (i: number) => {
+    if (i < 0 || i >= steps.length) return;
+    setLearning(i); setSelected(steps[i].id); setIsolated(null);
+  };
+  const choose = (id: string) => { setSelected(id); setIsolated(null); setLearning(null); };
+  const handleTourKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (learning === null) return;
+    if (event.key === "ArrowRight") { event.preventDefault(); goStep(learning + 1); }
+    if (event.key === "ArrowLeft") { event.preventDefault(); goStep(learning - 1); }
+    if (event.key === "Escape") { event.preventDefault(); setLearning(null); }
+  };
+  useEffect(() => { if (learning !== null) tourPanel.current?.focus(); }, [learning]);
   const remember = useMutation({
     mutationFn: (content: string) => api.saveVisionContext({ content, project_name: subject.title }),
     onSuccess: () => { setGestureStatus("Saved as a confirmed VISION memory linked to " + subject.title + "."); qc.invalidateQueries({ queryKey: ["memories"] }); },
@@ -224,9 +257,9 @@ export function VisualLearningPage() {
   };
 
   // The canvas stays mounted across scene changes, so only a fresh mount (from an unsupported subject) waits for onReady again.
-  const pickSubject = (id: string) => { setCustomScene(null); setSubjectId(id); setSelected(null); setIsolated(null); setLearning(null); if (!scene) setReady(false); };
+  const pickSubject = (id: string) => { setCustomScene(null); setSubjectId(id); setSelected(null); setIsolated(null); setLearning(null); setCompareIds([]); if (!scene) setReady(false); };
   const showCustom = (next: Scene) => {
-    setCustomScene(next); setSelected(null); setIsolated(null); setLearning(null); if (!scene) setReady(false); setResetKey((key) => key + 1);
+    setCustomScene(next); setSelected(null); setIsolated(null); setLearning(null); setCompareIds([]); if (!scene) setReady(false); setResetKey((key) => key + 1);
   };
   const generate = useMutation({
     mutationFn: (t: string) => api.generateScene(t),
@@ -316,12 +349,41 @@ export function VisualLearningPage() {
           ) : (
             <div ref={stage} className="scene-stage relative h-[28rem] overflow-hidden rounded-xl border border-line md:h-[36rem]">
               {generate.isPending && <GeneratingOverlay topic={generate.variables ?? topic} />}
-              {!ready && (
+              {!ready && viewMode === "3d" && (
                 <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-bg text-sm text-muted">
                   <span className="pulse-dot h-2.5 w-2.5 rounded-full bg-accent" />Building the 3D scene…
                 </div>
               )}
-              <SceneCanvas scene={scene} selectedId={selected} isolatedId={isolated} resetKey={resetKey} handTrackRef={handTrackRef} handCursorRef={handCursor} onSelect={choose} onHandSelect={handSelect} onClear={() => { if (learning === null) setSelected(null); }} onReady={() => setReady(true)} />
+              {viewMode === "3d" ? (
+                <SceneCanvas scene={scene} selectedId={selected} isolatedId={isolated} resetKey={resetKey} handTrackRef={handTrackRef} handCursorRef={handCursor} onSelect={choose} onHandSelect={handSelect} onClear={() => { if (learning === null) setSelected(null); }} onReady={() => setReady(true)} />
+              ) : (
+                <div role="region" aria-label="Architecture diagram" className="h-full overflow-y-auto p-4 pt-20">
+                  <p className="mb-3 text-xs text-muted">Select a component to inspect it. Connected components are highlighted.</p>
+                  <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {scene.components.map((component) => (
+                      <li key={component.id}>
+                        <button
+                          type="button"
+                          draggable
+                          onDragStart={(event) => startNodeDrag(event, component.id)}
+                          onClick={() => choose(component.id)}
+                          aria-pressed={selected === component.id}
+                          className={`w-full rounded-lg border p-3 text-left transition-colors ${selected === component.id ? "border-accent bg-accent/10" : relatedIds.has(component.id) ? "border-line bg-surface" : "border-line/50 bg-bg/50 opacity-45"}`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full font-mono text-[10px] font-semibold text-night" style={{ background: component.color }}>{component.step}</span>
+                            <span className="font-medium">{component.label}</span>
+                          </span>
+                          <span className="mt-2 block text-xs text-muted">{kindLabels[kindOf(component)]} · {component.summary}</span>
+                          <span className="mt-2 block text-[11px] text-muted">
+                            Connects to: {component.connectsTo.map((id) => byId[id]?.label ?? id).join(", ") || "none listed"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
               <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex items-start justify-between gap-2">
                 <div className="scene-chip min-w-0 rounded-lg px-3 py-2">
                   <p className="truncate text-sm font-semibold">{scene.title}</p>
@@ -332,23 +394,24 @@ export function VisualLearningPage() {
                 </div>
                 <div className="pointer-events-auto flex shrink-0 items-center gap-2">
                   <span className="scene-chip hidden rounded-md px-2 py-1 text-[11px] text-muted 2xl:inline">Drag to orbit · Scroll to zoom · Click a part</span>
-                  <Button className="scene-chip" onClick={() => (handOn ? tracking.stop() : void tracking.start())} aria-pressed={handOn}>{handOn ? "Stop hand control" : "✋ Hand control"}</Button>
+                  <Button className="scene-chip" onClick={() => { if (handOn) tracking.stop(); setViewMode((mode) => mode === "3d" ? "diagram" : "3d"); }} aria-pressed={viewMode === "diagram"}>{viewMode === "3d" ? "Use list view" : "Use 3D view"}</Button>
+                  {viewMode === "3d" && <Button className="scene-chip" onClick={() => (handOn ? tracking.stop() : void tracking.start())} aria-pressed={handOn}>{handOn ? "Stop hand control" : "✋ Hand control"}</Button>}
                   {fullscreen.supported && <Button className="scene-chip" onClick={fullscreen.toggle} aria-pressed={fullscreen.active}>{fullscreen.active ? "Exit full screen" : "Full screen"}</Button>}
                 </div>
               </div>
               <div className="absolute bottom-3 left-3 z-30 flex gap-2">
                 <Button className="scene-chip" onClick={() => { setResetKey((k) => k + 1); setSelected(null); setIsolated(null); setLearning(null); }}>Reset view</Button>
                 {isolated && <Button className="scene-chip" onClick={() => setIsolated(null)}>Show all parts</Button>}
-                {learning === null && <Button variant="primary" onClick={() => goStep(0)}>Start tour</Button>}
+                {learning === null && <Button variant="primary" onClick={() => goStep(0)}>Explain the whole system</Button>}
               </div>
-              <div ref={handCursor} hidden aria-hidden className="hand-cursor" />
-              <HandPreview tracking={tracking} />
+              {viewMode === "3d" && <div ref={handCursor} hidden aria-hidden className="hand-cursor" />}
+              {viewMode === "3d" && <HandPreview tracking={tracking} />}
               {toast && <div key={toast.id} role="status" className="gesture-toast scene-chip absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-full px-3 py-1.5 text-xs font-medium">{toast.text}</div>}
-              {tracking.state === "active" && learning === null && (
+              {viewMode === "3d" && tracking.state === "active" && learning === null && (
                 <div className="scene-chip pointer-events-none absolute bottom-14 left-3 z-30 hidden rounded-md px-2 py-1 text-[11px] text-muted md:block">☝️ Point &amp; hold to select · 🤏 Pinch &amp; drag to rotate · 👋 Swipe to step · ✋ Hold palm to reset · 👍 Remember</div>
               )}
               {learning !== null && (
-                <div className="scene-hud scene-chip absolute bottom-3 left-1/2 z-30 w-[min(30rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl p-3" role="region" aria-label="Guided tour">
+                <div ref={tourPanel} className="scene-hud scene-chip absolute bottom-3 left-1/2 z-30 w-[min(30rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl p-3" role="region" aria-label="Request flow steps" aria-live="polite" tabIndex={0} onKeyDown={handleTourKeyDown}>
                   <div className="flex items-center gap-1" aria-hidden>
                     {steps.map((st, i) => <span key={st.id} className="h-1 flex-1 rounded-full transition-colors" style={{ background: i <= learning ? st.color : "var(--color-line)" }} />)}
                   </div>
@@ -375,7 +438,7 @@ export function VisualLearningPage() {
               {/* A dense multi-column index under the stage; selecting a part fills the pinned explanation. */}
               <ul className="grid gap-x-3 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3">{scene.components.map((c) => (
                 <li key={c.id} className="min-w-0">
-                  <button onClick={() => choose(c.id)} aria-pressed={selected === c.id} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-raised ${selected === c.id ? "bg-raised font-medium" : ""}`}>
+                  <button draggable onDragStart={(event) => startNodeDrag(event, c.id)} onClick={() => choose(c.id)} aria-pressed={selected === c.id} className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-raised ${selected === c.id ? "bg-raised font-medium" : ""}`}>
                     <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full font-mono text-[10px] font-semibold text-night" style={{ background: c.color }}>{c.step}</span>
                     <span className="min-w-0 flex-1 truncate">{c.label}</span>
                     <span className="shrink-0 text-[11px] text-muted">{kindLabels[kindOf(c)]}</span>
@@ -402,11 +465,12 @@ export function VisualLearningPage() {
         </div>
         {/* Pinned beside the stage so details stay in view while the parts and overview scroll. */}
         <div className="space-y-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7.5rem)] lg:self-start lg:overflow-y-auto lg:pb-1">
-          <Panel title="Explanation">
+          <div role="region" aria-label="Inspector">
+          <Panel title="Inspector">
             {sel ? (
               <div>
                 <div className="flex items-start gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg font-mono text-xs font-semibold text-night" style={{ background: sel.color, boxShadow: `0 0 20px ${sel.color}55` }}>{sel.step}</span>
+                  <span draggable onDragStart={(event) => startNodeDrag(event, sel.id)} className="grid h-9 w-9 shrink-0 cursor-grab place-items-center rounded-lg font-mono text-xs font-semibold text-night" style={{ background: sel.color, boxShadow: `0 0 20px ${sel.color}55` }}>{sel.step}</span>
                   <div className="min-w-0">
                     <p className="text-[11px] font-medium uppercase tracking-wider text-muted">{kindLabels[kindOf(sel)]} · {{ vpc: "Private network", gpu: "GPU cluster", internet: "Public internet" }[sel.zone]}</p>
                     <h3 className="font-semibold">{sel.label}</h3>
@@ -439,6 +503,7 @@ export function VisualLearningPage() {
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button onClick={() => setIsolated(isolated === sel.id ? null : sel.id)}>{isolated === sel.id ? "Show all parts" : "Isolate this part"}</Button>
+                  <Button onClick={() => addToCompare(sel.id)} disabled={compareIds.includes(sel.id) || compareIds.length >= 3}>{compareIds.includes(sel.id) ? "Added to compare" : "Add to compare"}</Button>
                   <Button
                     variant="primary"
                     data-testid="explain-btn"
@@ -471,12 +536,57 @@ export function VisualLearningPage() {
               <div>
                 <p className="text-sm text-muted">Select a part in the scene or in the parts list to see what it does, its APIs, failure modes and scaling.</p>
                 <div className="mt-3 flex items-center gap-3">
-                  <Button variant="primary" onClick={() => goStep(0)}>Start guided tour</Button>
+                  <Button variant="primary" onClick={() => goStep(0)}>Explain the whole system</Button>
                   <span className="text-xs text-muted">{steps.length} steps</span>
                 </div>
               </div>
             ) : <p className="text-sm text-muted">Choose a system to explore.</p>}
           </Panel>
+          </div>
+          {scene && (
+            <div
+              role="region"
+              aria-label="Compare / Explain"
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={handleCompareDrop}
+            >
+              <Panel title="Compare / Explain">
+                <p className="mb-3 text-xs text-muted">Pin up to three components with the Inspector button, or drag a component here.</p>
+                {compareItems.length === 0 ? (
+                  <p className="text-sm text-muted">Choose a component to compare.</p>
+                ) : (
+                  <>
+                    <p className="mb-2 text-xs font-medium text-muted">{compareItems.length}/3 nodes</p>
+                    <div className="grid gap-2">
+                      {compareItems.map((component) => (
+                        <article key={component.id} className="rounded-lg border border-line bg-bg p-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-semibold">{component.label}</h3>
+                              <p className="text-xs text-muted">{kindLabels[kindOf(component)]}</p>
+                            </div>
+                            <Button aria-label={`Remove ${component.label} from comparison`} onClick={() => setCompareIds((current) => current.filter((id) => id !== component.id))}>Remove</Button>
+                          </div>
+                          <p className="mt-2 text-xs leading-relaxed">{component.summary}</p>
+                          <p className="mt-1 text-xs text-muted">{component.details}</p>
+                        </article>
+                      ))}
+                    </div>
+                    {compareItems.slice(1).map((component, index) => {
+                      const previous = compareItems[index];
+                      return (
+                        <div key={`${previous.id}-${component.id}`} className="mt-3 space-y-1 rounded-md bg-raised p-2 text-xs leading-relaxed">
+                          <p>{compareFlow(previous.id, component.id)}</p>
+                          <p><strong>Difference:</strong> {previous.label} is a {kindLabels[kindOf(previous)]}; {component.label} is a {kindLabels[kindOf(component)]}.</p>
+                          <p><strong>When to use:</strong> choose {previous.label} for {previous.summary.toLowerCase()}. Choose {component.label} for {component.summary.toLowerCase()}.</p>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </Panel>
+            </div>
+          )}
           <Panel title="Hand gestures (optional)"><GestureGuide tracking={tracking} status={gestureStatus} />{remember.isSuccess && <p role="status" className="mt-2 rounded bg-ok/10 p-2 text-xs text-ok">Saved as a VISION memory linked to {subject.title}. <button className="font-semibold text-accent hover:underline" onClick={() => setChatOpen(true)}>Ask AI about it</button></p>}{remember.error && <p className="mt-1 text-xs text-danger">Memory save failed. Try the button above.</p>}</Panel>
         </div>
       </div>

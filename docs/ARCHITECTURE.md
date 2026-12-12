@@ -23,6 +23,9 @@ Browser (React, :5173) --JWT /api--> FastAPI (:8000) --> PostgreSQL + pgvector
 ## Trust boundaries
 See `THREAT_MODEL.md`. In short: the model and all retrieved text are untrusted; the only code that touches the disk is `workspace/`; the API key never leaves the backend.
 
+## Browser route gate
+The frontend restores an expiring demo session before rendering workspace routes. The session is stored in browser local storage and is only a navigation convenience; the local API has no authentication and remains directly accessible. A backend failure or API 401 does not silently clear the browser session or cause a redirect loop.
+
 ## Decisions
 - **FastAPI + PostgreSQL/pgvector:** per-user records use a session-scoped ORM filter. Schema changes run through Alembic; in-memory SQLite is reserved for tests.
 - **No model-driven tool loop in the MVP.** Tools run only from user-initiated API calls. This removes the largest prompt-injection risk until it can be properly tested (task SEC-05).

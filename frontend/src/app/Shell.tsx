@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Brain, FolderGit2, House, ListChecks, LogOut, MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sparkles, Sun, type LucideIcon } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { NavLink, Outlet } from "react-router-dom";
-import { api, readAuthToken, saveAuthToken } from "../lib/api";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import { ApiError, api, readAuthToken, saveAuthToken } from "../lib/api";
 import { Logo, OrbitMark, OrbitRing } from "../components/Logo";
 import { Badge, Button, ErrorState, inputCls } from "../components/ui";
 import { useTheme } from "./theme";
@@ -22,7 +22,7 @@ function ThemeToggle() {
 }
 
 const NAV: [string, string, LucideIcon][] = [
-  ["/", "Home", House], ["/visual", "Visual Learning", Boxes], ["/chat", "AI Workspace", MessageSquare],
+  ["/home", "Home", House], ["/visual", "Visual Learning", Boxes], ["/chat", "AI Workspace", MessageSquare],
   ["/projects", "Projects", FolderGit2], ["/memory", "Memory", Brain], ["/skills", "Skills", Sparkles],
   ["/tasks", "Tasks and Plans", ListChecks], ["/settings", "Settings and Privacy", Settings],
 ];
@@ -39,25 +39,64 @@ function AgentStatus() {
 
 export function Shell() {
   const qc = useQueryClient();
-  const [authenticated, setAuthenticated] = useState(() => !!readAuthToken());
+  const location = useLocation();
+  const [authStatus, setAuthStatus] = useState<"checking" | "authenticated" | "unauthenticated" | "unavailable">(() => readAuthToken() ? "checking" : "unauthenticated");
+  const [authError, setAuthError] = useState<unknown>(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggleNav = () => setCollapsed((c) => { try { localStorage.setItem(NAV_KEY, c ? "0" : "1"); } catch { /* storage unavailable */ } return !c; });
   const { activeId, setActiveId } = useActiveWorkspace();
-  const { data: workspaces } = useQuery({ queryKey: ["workspaces"], queryFn: api.workspaces });
+  const { data: workspaces } = useQuery({ queryKey: ["workspaces"], queryFn: api.workspaces, enabled: authStatus === "authenticated" });
   const active = workspaces?.find((w) => w.id === activeId);
+  const verifySession = useCallback(async () => {
+    if (!readAuthToken()) {
+      setAuthStatus("unauthenticated");
+      setAuthError(null);
+      return;
+    }
+    setAuthStatus("checking");
+    setAuthError(null);
+    try {
+      await api.me();
+      setAuthStatus("authenticated");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        saveAuthToken(null);
+        setAuthStatus("unauthenticated");
+        return;
+      }
+      setAuthError(error);
+      setAuthStatus("unavailable");
+    }
+  }, []);
+  useEffect(() => { void verifySession(); }, [verifySession]);
   useEffect(() => {
-    const expired = () => { setAuthenticated(false); qc.clear(); };
+    const expired = () => { saveAuthToken(null); setAuthStatus("unauthenticated"); setAuthError(null); qc.clear(); };
     window.addEventListener("orbit:auth-expired", expired);
     return () => window.removeEventListener("orbit:auth-expired", expired);
   }, [qc]);
-  if (!authenticated) return <AuthScreen onAuthenticated={() => { setAuthenticated(true); qc.invalidateQueries(); }} />;
+  if (authStatus === "checking") return <main className="grid min-h-full place-items-center p-6 text-center text-sm text-muted" role="status" aria-live="polite">Checking your session…</main>;
+  if (authStatus === "unavailable") return (
+    <main className="grid min-h-full place-items-center p-6">
+      <section className="w-full max-w-lg rounded-xl border border-line bg-surface p-6" role="alert">
+        <h1 className="text-lg font-semibold">Can't verify your session</h1>
+        <p className="mt-2 text-sm text-muted">ORBIT could not reach the backend to validate your saved session. Your session has not been cleared. Start the backend, then retry.</p>
+        {authError instanceof Error && <p className="mt-2 text-sm">{authError.message}</p>}
+        <div className="mt-4 flex gap-2">
+          <Button variant="primary" onClick={() => void verifySession()}>Retry</Button>
+          <Button onClick={() => { saveAuthToken(null); setAuthStatus("unauthenticated"); setAuthError(null); }}>Sign out</Button>
+        </div>
+      </section>
+    </main>
+  );
+  if (authStatus === "unauthenticated") return <AuthScreen key={location.pathname} initialMode={location.pathname === "/register" ? "register" : "login"} onAuthenticated={() => { setAuthStatus("authenticated"); setAuthError(null); qc.invalidateQueries(); }} />;
+  if (location.pathname === "/login" || location.pathname === "/register") return <Navigate to="/home" replace />;
   return (
     <div className="flex h-full flex-col md:flex-row">
       <nav aria-label="Primary" className={`flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-surface p-2 [scrollbar-width:none] md:flex-col md:items-stretch md:overflow-visible md:border-b-0 md:border-r md:py-4 md:transition-[width] md:duration-200 ${collapsed ? "md:w-[4.25rem] md:px-2" : "md:w-60 md:px-3"}`}>
         <span className="shrink-0 px-1.5 md:hidden"><OrbitMark size={26} /></span>
         <div className={`hidden pb-6 md:block ${collapsed ? "px-1.5" : "px-2"}`}>{collapsed ? <OrbitMark size={30} /> : <Logo tagline="Explore how systems work" />}</div>
         {NAV.map(([to, label, Icon]) => (
-          <NavLink key={to} to={to} end={to === "/"} title={collapsed ? label : undefined} aria-label={collapsed ? label : undefined} className={({ isActive }) => `group relative flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${collapsed ? "md:justify-center md:px-0" : ""} ${isActive ? "bg-raised font-semibold text-text" : "text-muted hover:bg-raised/50 hover:text-text"}`}>
+          <NavLink key={to} to={to} end={to === "/home"} title={collapsed ? label : undefined} aria-label={collapsed ? label : undefined} className={({ isActive }) => `group relative flex items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${collapsed ? "md:justify-center md:px-0" : ""} ${isActive ? "bg-raised font-semibold text-text" : "text-muted hover:bg-raised/50 hover:text-text"}`}>
             {({ isActive }) => (
               <>
                 <span className="relative grid h-6 w-6 shrink-0 place-items-center">
@@ -88,7 +127,7 @@ export function Shell() {
           <div className="flex items-center gap-2">
             <AgentStatus />
             <ThemeToggle />
-            <Button variant="ghost" onClick={() => { saveAuthToken(null); setAuthenticated(false); qc.clear(); }}><LogOut size={14} className="mr-1.5 inline align-[-2px]" />Sign out</Button>
+            <Button variant="ghost" onClick={() => { saveAuthToken(null); setAuthStatus("unauthenticated"); qc.clear(); }}><LogOut size={14} className="mr-1.5 inline align-[-2px]" />Sign out</Button>
           </div>
         </header>
         {/* Pages fill the available width; the cap only stops lines growing unreadably long on very wide monitors. */}
@@ -98,8 +137,8 @@ export function Shell() {
   );
 }
 
-function AuthScreen({ onAuthenticated }: { onAuthenticated: () => void }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+function AuthScreen({ initialMode, onAuthenticated }: { initialMode: "login" | "register"; onAuthenticated: () => void }) {
+  const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);

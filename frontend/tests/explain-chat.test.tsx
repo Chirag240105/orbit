@@ -216,8 +216,8 @@ describe("FloatingExplainChat — Send button", () => {
 
   it("Stop button aborts the stream — no subsequent UI crash", async () => {
     mockChatStream.mockImplementationOnce(
-      (_req: unknown, _onEvent: unknown) =>
-        new Promise((_res, _rej) => {
+      () =>
+        new Promise(() => {
           // Simulate in-flight request that never resolves
         }),
     );
