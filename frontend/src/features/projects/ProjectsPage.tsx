@@ -9,13 +9,15 @@ import type { Change, Workspace } from "../../types/api";
 
 function Changes({ ws }: { ws: Workspace }) {
   const qc = useQueryClient();
-  const { data } = useQuery({ queryKey: ["changes"], queryFn: () => api.changes() });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["changes"], queryFn: () => api.changes() });
   const [confirm, setConfirm] = useState<Change | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const done = () => { setConfirm(null); qc.invalidateQueries({ queryKey: ["changes"] }); };
   const approve = useMutation({ mutationFn: (c: Change) => api.approve(c.id), onSuccess: () => { setErr(null); done(); }, onError: (e) => { setErr(e); setConfirm(null); qc.invalidateQueries({ queryKey: ["changes"] }); } });
-  const reject = useMutation({ mutationFn: (c: Change) => api.reject(c.id), onSuccess: done });
+  const reject = useMutation({ mutationFn: (c: Change) => api.reject(c.id), onSuccess: done, onError: (requestError) => setErr(requestError) });
   const mine = data?.filter((c) => c.workspace_id === ws.id) ?? [];
+  if (isLoading) return <Skeleton className="h-20" />;
+  if (error) return <ErrorState error={error} retry={() => refetch()} />;
   if (!mine.length) return <p className="text-sm text-muted">No proposed changes. Preview a file and choose "Propose a change".</p>;
   return (
     <div className="space-y-3">
@@ -54,13 +56,14 @@ function Workbench({ ws }: { ws: Workspace }) {
   return (
     <div className="space-y-4">
       <Panel title="Project overview" action={<Button variant={ws.allow_write ? "danger" : "secondary"} onClick={() => (ws.allow_write ? setWrite.mutate(false) : setWriteConfirm(true))}>{ws.allow_write ? "Turn off write access" : "Allow writes"}</Button>}>
-        {summary.isLoading ? <Skeleton className="h-10" /> : s ? (
+        {summary.isLoading ? <Skeleton className="h-10" /> : summary.error ? <ErrorState error={summary.error} retry={() => summary.refetch()} /> : s ? (
           <div className="text-sm"><p><b>{s.file_count}</b> supported files. {Object.entries(s.by_extension).slice(0, 6).map(([e, n]) => `${e} ${n}`).join(", ")}</p>
             {s.config_files.length > 0 && <p className="mt-1 text-muted">Config files found: {s.config_files.join(", ")}</p>}
             {Object.keys(s.top_level_folders).length > 0 && <p className="mt-1 text-muted">Top folders: {Object.keys(s.top_level_folders).join(", ")}</p>}
             <p className="mt-2 text-xs text-muted">{s.note}</p></div>
         ) : null}
       </Panel>
+      {setWrite.error && <ErrorState error={setWrite.error} />}
       <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
         <Panel title="Files">
           <form className="mb-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); setTerm(query.trim()); }}>
@@ -114,6 +117,7 @@ export function ProjectsPage() {
           <Button type="submit" variant="primary" disabled={!path.trim() || add.isPending}>Authorize folder</Button>
         </form>
         {add.error && <div className="mt-3"><ErrorState error={add.error instanceof ApiError ? add.error : add.error} /></div>}
+        {del.error && <div className="mt-3"><ErrorState error={del.error} /></div>}
         <p className="mt-2 text-xs text-muted">The browser can't read your disk directly, so you enter the path and the local backend checks it.</p>
       </Panel>
       {isLoading ? <Skeleton className="h-16" /> : error ? <ErrorState error={error} retry={() => refetch()} /> : !data?.length ? (

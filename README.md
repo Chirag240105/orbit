@@ -1,69 +1,128 @@
-# ORBIT: Your Personal AI Operating Layer
+# ORBIT — Your Personal AI Operating Layer
 
-One personal agent. Shared memory. Reusable skills. Permission-controlled actions. A structured interface for understanding and acting.
+ORBIT is a local-first assistant for learning and working with your projects. It combines chat, reusable skills, approved memory, workspace tools, and an interactive Visual Learning Studio in one web app.
 
-ORBIT is a local-first desktop-style web app for developers and students who want an AI assistant that remembers only what they approve, can read only the folders they authorize, and never changes a file without an explicit approval. Built for the NVIDIA x Nebius Personal AI hackathon track by Chirag (agent, backend, security) and Charanjeet (frontend, UX).
+The app runs on your computer: a React + TypeScript frontend talks to a FastAPI backend, which stores data in SQLite. You can try the interface in demo mode without an AI-provider account or API key.
 
-## Three capabilities
-- **A. Chat and skills:** natural-language requests routed to reusable skills with validated structured output and user-approved memory.
-- **B. Visual Learning Studio:** an interactive 3D cloud-architecture scene with step-by-step learning and an opt-in camera panel.
-- **C. Workspace intelligence:** authorize a folder, then list, search, preview and explain files; propose changes that need approval.
+## What you can do
 
-## Feature status (read this first)
+- **Chat and skills:** Ask questions and use reusable skills that return structured responses. Memory is saved only with your approval.
+- **Visual Learning Studio:** Explore an interactive cloud-architecture scene, inspect nodes and connections, compare components, and step through a request flow. A diagram view is available if WebGL is unavailable.
+- **Workspace intelligence:** Authorize a specific folder to inspect and search files. Proposed file changes require your approval before anything is written.
 
-| Feature | Status |
-|---|---|
-| Backend API, DB, error handling, CORS, rate limit, audit | **Working**, 51 automated tests |
-| Chat orchestration, skill registry (4 skills), schema-validated output | **Working** (tested with demo provider and mocked HTTP) |
-| Nebius + Nemotron provider | **Implemented, unverified against the live API.** Needs your key; default model ID is a guess to confirm (`scripts/list_models.py`) |
-| Demo mode (`ORBIT_DEMO_MODE=true`) | **Mocked on purpose**: deterministic, labeled "Demo", no model call |
-| Memory (add, edit, search, confirm, delete, delete all) | **Working** (keyword retrieval, not embeddings) |
-| Workspace policy, read-only inspection, proposal and approval flow | **Working**, unit and API tested |
-| Secret redaction, consent before external send | **Working**, best-effort redaction |
-| All 8 screens | **Built**; typecheck, 10 tests and production build pass. **Not yet reviewed in a real browser** |
-| 3D scene and camera panel | **Built, not verified in a browser or on a device** |
-| OpenCV / MediaPipe recognition | **Not implemented** (tasks CV-01, CV-02) |
-| Alembic migrations | **Scaffolded only**; tables are created with `create_all` |
-| Streaming, local API token, Docker, Tauri, model-driven tool use | **Planned** (see `TASKS.md`) |
+The workspace also includes projects, memory, skills, tasks, and settings screens.
 
-## Architecture
-React frontend → FastAPI backend (127.0.0.1) → SQLite. The backend owns the API key, the file policy, memory, and the model call. See `docs/ARCHITECTURE.md`, `docs/THREAT_MODEL.md`, `docs/SECURITY_MODEL.md`.
+## Try it locally
 
-**Why this stack:** FastAPI and Pydantic give typed validation with little code; SQLite needs no server; React + TypeScript + Vite is quick for two people; React Three Fiber fits the 3D scene. No vector DB, Redis, or microservices because nothing needs them yet.
+### Prerequisites
 
-## Privacy: what leaves your computer
-With a provider configured, your chat messages and matching memories go to the hosted model (Nebius). File excerpts go only if you select them, after redaction, and after you confirm in a dialog. Indexing, search, permissions and the database stay local. Camera video stays in the browser. Demo mode sends nothing. ORBIT is **not** fully local while hosted inference is on.
+- Python 3.11 or newer
+- Node.js 20 or newer, with npm
+- Windows PowerShell, macOS Terminal, or a Linux shell
 
-## Setup
-Prerequisites: Python 3.11+, Node 20+ (tested on Python 3.12, Node 22).
+### 1. Configure demo mode
+
+From the repository root, copy the example settings file:
+
+**Windows PowerShell**
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+**macOS / Linux**
 
 ```bash
-cp .env.example .env            # edit: NEBIUS_API_KEY=...  (or ORBIT_DEMO_MODE=true to try the UI)
-cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-uvicorn app.main:app_factory --factory --reload     # http://127.0.0.1:8000/api/docs
-# new terminal
-cd frontend && npm install && npm run dev            # http://localhost:5173
+cp .env.example .env
 ```
-Or run both with `scripts/dev.sh` after installing each. Never commit `.env`.
 
-**Environment variables:** `NEBIUS_API_KEY`, `NEBIUS_BASE_URL` (default `https://api.tokenfactory.nebius.com/v1/`), `NEBIUS_MODEL`, `ORBIT_DEMO_MODE`, `ORBIT_DATABASE_URL`, `ORBIT_ALLOWED_ORIGINS`, `ORBIT_MAX_FILE_BYTES`. Details in `.env.example`.
+In `.env`, set `ORBIT_DEMO_MODE=true`. Leave `NEBIUS_API_KEY` blank. Demo mode returns clearly labeled sample responses and does not call an AI provider.
 
-**Tests:** see `docs/TESTING.md` (`pytest -q`, `ruff check`, `npm run typecheck`, `npm test`, `npm run build`).
+### 2. Start the backend
 
-**Trying the workspace features safely:** authorize `examples/example-project` in Projects.
+Open a terminal at the repository root.
 
-## Troubleshooting
-- *"Backend not reachable":* start uvicorn on port 8000 (the Vite dev server proxies `/api`).
-- *Setup banner in chat:* no key and no demo mode set; edit `.env` and restart the backend.
-- *`provider_model_not_found`:* run `python scripts/list_models.py` and set `NEBIUS_MODEL`.
-- *`provider_empty_response`:* Nemotron on Token Factory is a reasoning model and can spend its budget thinking; retry.
-- *3D view blank:* WebGL is unavailable or disabled in the browser.
-- *Camera blocked:* allow it in the browser's site settings; it needs `localhost` or HTTPS.
-- *`workspace_too_broad`:* choose a project folder, not `/`, your home folder, or a top-level system folder.
+**Windows PowerShell**
 
-## Limitations
-Single user, no authentication on the local API yet (SEC-01). Redaction is pattern-based and incomplete. The model cannot call tools in this version. Camera recognition does not exist. Memory retrieval is keyword-based.
+```powershell
+Set-Location backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app_factory --factory --reload --host 127.0.0.1 --port 8000
+```
 
-## Team and contributing
-Chirag: AI agent, backend architecture, integrations, security. Charanjeet: frontend, UI/UX, visual learning, integration. Work from `TASKS.md`; process in `docs/TEAM_WORKFLOW.md` and `CONTRIBUTING.md`. To add a feature, a skill, or a screen: `docs/EXTENDING.md`, `docs/SKILL_DEVELOPMENT.md`.
+If you have Python 3.11 rather than 3.12, use `py -3.11` when creating the virtual environment.
+
+**macOS / Linux**
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+uvicorn app.main:app_factory --factory --reload --host 127.0.0.1 --port 8000
+```
+
+Keep this terminal open. The API is at <http://127.0.0.1:8000>; its interactive documentation is at <http://127.0.0.1:8000/api/docs>.
+
+### 3. Start the frontend
+
+Open a second terminal at the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the local address printed by Vite (normally <http://localhost:5173>). Select **Get started** to enter the demo workspace. The frontend proxies API requests to the backend on port 8000.
+
+To try workspace tools, authorize the included `examples/example-project` folder in Projects. Start with this sample rather than authorizing a broad location such as your home directory.
+
+## Using a hosted AI provider (optional)
+
+To use live model responses instead of demo replies, set `NEBIUS_API_KEY` in your local `.env` and set `ORBIT_DEMO_MODE=false`, then restart the backend. The configured Nebius model ID is an unverified default; see `.env.example` and `scripts/list_models.py` before relying on it.
+
+When hosted inference is enabled, chat content and matching memories are sent to the configured provider. File excerpts are sent only when you select files and confirm the consent prompt; ORBIT redacts common secret patterns, but redaction is best-effort. Workspace indexing, permissions, and the SQLite database stay on your machine. Camera video stays in the browser.
+
+**Never commit `.env` or share your API key.** Demo mode does not contact the model provider.
+
+## Important limitations
+
+- The login screen is a browser-only demo gate, not user authentication. The local API has no authentication and can be accessed directly; do not expose it to an untrusted network.
+- ORBIT is single-user. Secret redaction is pattern-based and incomplete.
+- Memory retrieval uses keywords, not embeddings. The model cannot invoke tools on its own.
+- Live Nebius responses and the default model ID have not been verified against the provider. WebGL and camera behavior may vary by device.
+- OpenCV/MediaPipe camera recognition, streaming, Docker, and desktop packaging are not implemented.
+
+## Tests and development
+
+Run backend checks from the repository root:
+
+```bash
+cd backend
+pytest -q
+ruff check app tests
+```
+
+Run frontend checks from the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+Playwright smoke tests require a browser installation once:
+
+```bash
+cd frontend
+npx playwright install chromium
+npm run test:e2e
+```
+
+See [docs/TESTING.md](docs/TESTING.md) for test details, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system design, and [docs/CI_CD.md](docs/CI_CD.md) for the local CI and release workflows. The current feature status and planned work are tracked in [TASKS.md](TASKS.md).

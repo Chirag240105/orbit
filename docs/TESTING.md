@@ -1,11 +1,36 @@
 # Testing
 
+Run the backend checks from the repository root:
+
 ```bash
-cd backend && pytest -q && ruff check app tests
-cd frontend && npm run typecheck && npm test && npm run build
-cd backend && pytest ../examples/example-skill -q
+cd backend
+pytest -q
+ruff check app tests
+pytest ../examples/example-skill -q
 ```
-Backend tests use an in-memory SQLite database, a mocked HTTP transport for the provider, and temp folders. No real credentials or personal files are used.
+
+Run the frontend checks from the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+Backend tests use an in-memory SQLite database, a mocked HTTP transport for the provider, and temporary folders. No real credentials or personal files are used. Frontend unit tests use Vitest and jsdom; the Playwright smoke tests start Vite and exercise the public landing, demo session, and Studio diagram.
+
+Install the Playwright browser once before running the browser tests locally:
+
+```bash
+cd frontend
+npx playwright install chromium
+npm run test:e2e
+```
+
+The login flow in this checkout is a browser-only demo gate because the local API has no authentication. It is not a security boundary. The e2e test keeps the session open for 15 seconds to catch delayed navigation regressions. CI sets `ORBIT_DEMO_MODE=true` and does not need a model key.
 
 ## Manual smoke checklist (run before a demo)
 - [ ] Backend starts; `/api/health` is `ok`; top bar shows the right provider state.
@@ -18,3 +43,5 @@ Backend tests use an in-memory SQLite database, a mocked HTTP transport for the 
 - [ ] Tasks: plan in chat, send to Tasks, approve, move to done.
 - [ ] Visual Learning: scene loads, rotate/zoom/pan, select, isolate, reset, step mode; camera start shows indicator, stop turns it off; denying permission shows a clear message.
 - [ ] Kill the backend: pages show "Backend not reachable".
+
+The local CI and release-build workflows are described in [CI_CD.md](./CI_CD.md).

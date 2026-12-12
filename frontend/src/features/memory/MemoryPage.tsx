@@ -30,6 +30,7 @@ export function MemoryPage() {
           </div>
         </div>
       </Panel>
+      {(add.error || patch.error || remove.error) && <div className="mb-4"><ErrorState error={add.error ?? patch.error ?? remove.error} /></div>}
       <input aria-label="Search memories" className={`${inputCls} mb-4`} placeholder="Search memories" value={search} onChange={(e) => setSearch(e.target.value)} />
       {isLoading ? <Skeleton className="h-20" /> : error ? <ErrorState error={error} retry={() => refetch()} /> : !data?.length ? (
         <EmptyState title={search ? "No matches" : "Nothing remembered yet"}>{search ? "Try a different search." : "Add a memory above, or save one that ORBIT suggests in chat."}</EmptyState>

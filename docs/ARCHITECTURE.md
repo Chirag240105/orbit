@@ -23,6 +23,9 @@ Browser (React, :5173) --/api--> FastAPI (127.0.0.1:8000) --> SQLite (orbit.db)
 ## Trust boundaries
 See `THREAT_MODEL.md`. In short: the model and all retrieved text are untrusted; the only code that touches the disk is `workspace/`; the API key never leaves the backend.
 
+## Browser route gate
+The frontend restores an expiring demo session before rendering workspace routes. The session is stored in browser local storage and is only a navigation convenience; the local API has no authentication and remains directly accessible. A backend failure or API 401 does not silently clear the browser session or cause a redirect loop.
+
 ## Decisions
 - **Single FastAPI process + SQLite:** simplest thing two people can debug. Postgres later by changing `ORBIT_DATABASE_URL` (SQLAlchemy).
 - **No model-driven tool loop in the MVP.** Tools run only from user-initiated API calls. This removes the largest prompt-injection risk until it can be properly tested (task SEC-05).

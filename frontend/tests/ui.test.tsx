@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { Button, EmptyState, ErrorState } from "../src/components/ui";
 import { ApiError, request } from "../src/lib/api";
 import { kb, timeAgo } from "../src/lib/format";
-import { stepsOf, subjects, threeTierScene } from "../src/features/visual-learning/scenes";
+import { connectionExplanation, neighborsOf, stepsOf, subjects, threeTierScene } from "../src/features/visual-learning/scenes";
 
 describe("ui primitives", () => {
   it("Button fires onClick and respects disabled", () => {
@@ -59,6 +59,13 @@ describe("curated scene data", () => {
   it("orders learning steps uniquely", () => {
     const steps = stepsOf(threeTierScene).map((c) => c.step);
     expect(new Set(steps).size).toBe(steps.length);
+  });
+  it("keeps the request path and connection explanations grounded in typed scene data", () => {
+    const ids = new Set(threeTierScene.components.map((component) => component.id));
+    expect(threeTierScene.requestFlow.every((id) => ids.has(id))).toBe(true);
+    expect(neighborsOf(threeTierScene, "users").has("cdn")).toBe(true);
+    expect(connectionExplanation(threeTierScene, "users", "db")).toBe("Users → CDN / edge cache → Load balancer → App server A → Primary database");
+    expect(connectionExplanation(threeTierScene, "cdn", "users")).toContain("(flow is opposite the comparison order)");
   });
   it("marks unsupported subjects explicitly", () => {
     expect(subjects.some((s) => !s.supported && !s.scene)).toBe(true);

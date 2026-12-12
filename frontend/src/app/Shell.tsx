@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { Badge } from "../components/ui";
 import { useActiveWorkspace } from "./WorkspaceContext";
+import { useDemoSession } from "./AuthContext";
 
 const NAV = [
-  ["/", "Home"], ["/chat", "AI Workspace"], ["/projects", "Projects"], ["/visual", "Visual Learning"],
+  ["/home", "Home"], ["/chat", "AI Workspace"], ["/projects", "Projects"], ["/visual", "Visual Learning"],
   ["/memory", "Memory"], ["/skills", "Skills"], ["/tasks", "Tasks and Plans"], ["/settings", "Settings and Privacy"],
 ] as const;
 
@@ -21,7 +22,9 @@ function AgentStatus() {
 
 export function Shell() {
   const { activeId, setActiveId } = useActiveWorkspace();
-  const { data: workspaces } = useQuery({ queryKey: ["workspaces"], queryFn: api.workspaces });
+  const { logout, notice } = useDemoSession();
+  const navigate = useNavigate();
+  const { data: workspaces, error: workspacesError } = useQuery({ queryKey: ["workspaces"], queryFn: api.workspaces });
   const active = workspaces?.find((w) => w.id === activeId);
   return (
     <div className="flex h-full flex-col md:flex-row">
@@ -31,7 +34,7 @@ export function Shell() {
           <p className="text-xs text-muted">Your personal AI operating layer</p>
         </div>
         {NAV.map(([to, label]) => (
-          <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors ${isActive ? "bg-raised text-text" : "text-muted hover:bg-raised/60 hover:text-text"}`}>
+          <NavLink key={to} to={to} end={to === "/home"} className={({ isActive }) => `whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors ${isActive ? "bg-raised text-text" : "text-muted hover:bg-raised/60 hover:text-text"}`}>
             {label}
           </NavLink>
         ))}
@@ -45,9 +48,14 @@ export function Shell() {
               {workspaces?.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>
             {active && <Badge color={active.allow_write ? "warn" : "ok"}>{active.allow_write ? "Read and write" : "Read only"}</Badge>}
+            {workspacesError && <span role="alert" className="text-xs text-danger">Workspace list unavailable</span>}
           </div>
-          <AgentStatus />
+          <div className="flex items-center gap-3">
+            <AgentStatus />
+            <button className="rounded-md px-2 py-1 text-xs text-muted hover:bg-raised hover:text-text" onClick={() => { logout(); navigate("/", { replace: true }); }}>Exit demo</button>
+          </div>
         </header>
+        {notice && <p role="status" className="border-b border-warn/30 bg-warn/10 px-5 py-2 text-xs text-text">{notice}</p>}
         <main className="min-h-0 flex-1 overflow-y-auto p-5"><Outlet /></main>
       </div>
     </div>

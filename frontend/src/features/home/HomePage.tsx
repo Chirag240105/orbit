@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useActiveWorkspace } from "../../app/WorkspaceContext";
-import { Badge, EmptyState, PageHeader, Panel, Skeleton } from "../../components/ui";
+import { Badge, EmptyState, ErrorState, PageHeader, Panel, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 
@@ -26,7 +26,7 @@ export function HomePage() {
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <Panel title="Waiting for your approval">
-          {changes.isLoading ? <Skeleton /> : pending === 0 ? <p className="text-sm text-muted">Nothing is waiting. File changes and AI-proposed tasks appear here first.</p> : (
+          {changes.isLoading || tasks.isLoading ? <Skeleton /> : changes.error ? <ErrorState error={changes.error} retry={() => changes.refetch()} /> : tasks.error ? <ErrorState error={tasks.error} retry={() => tasks.refetch()} /> : pending === 0 ? <p className="text-sm text-muted">Nothing is waiting. File changes and AI-proposed tasks appear here first.</p> : (
             <ul className="space-y-2 text-sm">
               {changes.data?.map((c) => <li key={`c${c.id}`}><Link className="hover:underline" to="/projects"><Badge color="warn">File change</Badge> <span className="font-mono text-xs">{c.rel_path}</span></Link></li>)}
               {proposed.map((t) => <li key={`t${t.id}`}><Link className="hover:underline" to="/tasks"><Badge color="warn">Task</Badge> {t.title}</Link></li>)}
@@ -34,12 +34,12 @@ export function HomePage() {
           )}
         </Panel>
         <Panel title="Recent conversations">
-          {convs.isLoading ? <Skeleton /> : convs.data?.length ? (
+          {convs.isLoading ? <Skeleton /> : convs.error ? <ErrorState error={convs.error} retry={() => convs.refetch()} /> : convs.data?.length ? (
             <ul className="space-y-1.5 text-sm">{convs.data.slice(0, 5).map((c) => <li key={c.id} className="flex justify-between gap-3"><Link className="truncate hover:underline" to="/chat">{c.title}</Link><span className="shrink-0 text-xs text-muted">{timeAgo(c.updated_at)}</span></li>)}</ul>
           ) : <p className="text-sm text-muted">No conversations yet.</p>}
         </Panel>
         <Panel title="Projects" className="md:col-span-2">
-          {ws.isLoading ? <Skeleton /> : ws.data?.length ? (
+          {ws.isLoading ? <Skeleton /> : ws.error ? <ErrorState error={ws.error} retry={() => ws.refetch()} /> : ws.data?.length ? (
             <ul className="grid gap-2 sm:grid-cols-2">{ws.data.map((w) => <li key={w.id}><Link to="/projects" onClick={() => setActiveId(w.id)} className="block rounded-md border border-line p-3 text-sm hover:border-accent"><span className="font-medium">{w.name}</span> <Badge color={w.allow_write ? "warn" : "ok"}>{w.allow_write ? "Read and write" : "Read only"}</Badge><span className="mt-1 block truncate font-mono text-xs text-muted">{w.path}</span></Link></li>)}</ul>
           ) : <EmptyState title="No projects authorized">ORBIT can't see any of your files until you authorize a folder in Projects.</EmptyState>}
         </Panel>

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useActiveWorkspace } from "../../app/WorkspaceContext";
-import { ConfirmDialog, EmptyState, ErrorState, PageHeader, Button, inputCls } from "../../components/ui";
+import { ConfirmDialog, EmptyState, ErrorState, PageHeader, Button, Skeleton, inputCls } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 import type { ChatRequest, Message } from "../../types/api";
@@ -27,10 +27,27 @@ export function ChatPage() {
   const skills = useQuery({ queryKey: ["skills"], queryFn: api.skills });
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [thread]);
 
-  const open = async (id: number) => { setConvId(id); setError(null); setThread(await api.messages(id)); };
+  const open = async (id: number) => {
+    setConvId(id);
+    setError(null);
+    try {
+      setThread(await api.messages(id));
+    } catch (requestError) {
+      setThread([]);
+      setError(requestError);
+    }
+  };
   const send = useMutation({
     mutationFn: (req: ChatRequest) => api.chat(req),
-    onSuccess: async (r) => { setConvId(r.conversation_id); setThread(await api.messages(r.conversation_id)); qc.invalidateQueries({ queryKey: ["conversations"] }); },
+    onSuccess: async (r) => {
+      setConvId(r.conversation_id);
+      try {
+        setThread(await api.messages(r.conversation_id));
+      } catch (requestError) {
+        setError(requestError);
+      }
+      qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
     onError: (e, req) => {
       if (e instanceof ApiError && e.code === "consent_required" && e.details) {
         const d = e.details as { files: string[]; chars: number; redactions: number; model: string };
@@ -40,7 +57,7 @@ export function ChatPage() {
   });
 
   const p = health.data?.provider;
-  const blocked = health.isSuccess && !p?.configured;
+  const blocked = health.isError || (health.isSuccess && !p?.configured);
   const submit = () => {
     if (!text.trim()) return;
     const req: ChatRequest = { message: text.trim(), conversation_id: convId, skill: skill || null, workspace_id: file.trim() ? activeId : null, file_paths: file.trim() ? [file.trim()] : [] };
@@ -54,7 +71,7 @@ export function ChatPage() {
     <div className="flex h-full min-h-[32rem] flex-col gap-4 lg:flex-row">
       <aside className="w-full shrink-0 lg:w-60" aria-label="Conversations">
         <Button className="mb-3 w-full" onClick={() => { setConvId(null); setThread([]); setError(null); }}>New conversation</Button>
-        {convs.isLoading ? null : convs.data?.length ? (
+        {convs.isLoading ? <div className="space-y-2"><Skeleton /><Skeleton /></div> : convs.error ? <ErrorState error={convs.error} retry={() => convs.refetch()} /> : convs.data?.length ? (
           <ul className="space-y-1">
             {convs.data.map((c) => (
               <li key={c.id}><button onClick={() => open(c.id)} className={`w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised ${c.id === convId ? "bg-raised" : ""}`}><span className="line-clamp-1">{c.title}</span><span className="text-xs text-muted">{timeAgo(c.updated_at)}</span></button></li>
@@ -64,7 +81,8 @@ export function ChatPage() {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <PageHeader title="AI Workspace" description="Ask a question, summarize text, plan a goal, or explain a file. ORBIT picks a skill, or you can choose one." />
-        {blocked && (
+        {health.error && <div className="mb-3"><ErrorState error={health.error} retry={() => health.refetch()} /></div>}
+        {health.isSuccess && !p?.configured && (
           <div role="status" className="mb-3 rounded-lg border border-warn/40 bg-warn/10 p-4 text-sm">
             <p className="font-medium text-warn">No model is configured</p>
             <p className="mt-1">Add <code className="font-mono">NEBIUS_API_KEY</code> to <code className="font-mono">.env</code> and restart the backend. To try the interface without a model, set <code className="font-mono">ORBIT_DEMO_MODE=true</code>; demo replies are labeled and are not AI output.</p>
@@ -92,6 +110,7 @@ export function ChatPage() {
             <input aria-label="Workspace file path" value={file} onChange={(e) => setFile(e.target.value)} disabled={!activeId} placeholder={activeId ? "File in workspace, e.g. src/app.py" : "Authorize a workspace to attach a file"} className={`${inputCls} !w-64`} />
             <Button variant="primary" className="ml-auto" disabled={blocked || send.isPending || !text.trim()} onClick={submit}>Send</Button>
           </div>
+          {skills.error && <div className="mt-2"><ErrorState error={skills.error} retry={() => skills.refetch()} /></div>}
         </div>
       </div>
       <ConfirmDialog

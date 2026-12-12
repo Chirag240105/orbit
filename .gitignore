@@ -14,4 +14,7 @@ node_modules/
 dist/
 .vite/
 coverage/
+frontend/playwright-report/
+frontend/test-results/
+.tsupgrader/
 .DS_Store

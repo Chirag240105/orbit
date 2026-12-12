@@ -17,6 +17,7 @@ export function TasksPage() {
   const add = useMutation({ mutationFn: () => api.addTask({ title: title.trim(), priority, due: due || null }), onSuccess: () => { setTitle(""); setDue(""); refresh(); } });
   const patch = useMutation({ mutationFn: (v: { id: number; b: Partial<Task> }) => api.patchTask(v.id, v.b), onSuccess: refresh });
   const del = useMutation({ mutationFn: (id: number) => api.deleteTask(id), onSuccess: refresh });
+  const mutationError = add.error ?? patch.error ?? del.error;
   const proposed = data?.filter((t) => t.status === "proposed") ?? [];
 
   const Row = ({ t }: { t: Task }) => (
@@ -36,6 +37,7 @@ export function TasksPage() {
   return (
     <div>
       <PageHeader title="Tasks and Plans" description="Plans from the AI Workspace arrive here as proposals. Nothing becomes a task until you approve it." />
+      {mutationError && <div className="mb-4"><ErrorState error={mutationError} /></div>}
       {isLoading ? <Skeleton className="h-24" /> : error ? <ErrorState error={error} retry={() => refetch()} /> : (
         <>
           {proposed.length > 0 && (

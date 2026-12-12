@@ -33,15 +33,17 @@ export function SettingsPage() {
         )}
       </Panel>
       <Panel title="What leaves your computer">
-        <ul className="list-disc space-y-1.5 pl-5 text-sm">{info.data?.privacy.map((t) => <li key={t}>{t}</li>)}</ul>
+        {info.error ? <ErrorState error={info.error} retry={() => info.refetch()} /> : info.isLoading ? <Skeleton className="h-16" /> : <ul className="list-disc space-y-1.5 pl-5 text-sm">{info.data?.privacy.map((t) => <li key={t}>{t}</li>)}</ul>}
       </Panel>
       <Panel title="Authorized workspaces">
-        {ws.data?.length ? <ul className="space-y-1 text-sm">{ws.data.map((w) => <li key={w.id} className="flex items-center gap-2"><span className="font-medium">{w.name}</span><Badge color={w.allow_write ? "warn" : "ok"}>{w.allow_write ? "Read and write" : "Read only"}</Badge><span className="truncate font-mono text-xs text-muted">{w.path}</span></li>)}</ul> : <p className="text-sm text-muted">None. Manage workspaces in Projects.</p>}
+        {ws.error ? <ErrorState error={ws.error} retry={() => ws.refetch()} /> : ws.isLoading ? <Skeleton className="h-12" /> : ws.data?.length ? <ul className="space-y-1 text-sm">{ws.data.map((w) => <li key={w.id} className="flex items-center gap-2"><span className="font-medium">{w.name}</span><Badge color={w.allow_write ? "warn" : "ok"}>{w.allow_write ? "Read and write" : "Read only"}</Badge><span className="truncate font-mono text-xs text-muted">{w.path}</span></li>)}</ul> : <p className="text-sm text-muted">None. Manage workspaces in Projects.</p>}
       </Panel>
       <Panel title="Tool permissions">
+        {info.error ? <ErrorState error={info.error} retry={() => info.refetch()} /> : info.isLoading ? <Skeleton className="h-16" /> : <>
         <p className="mb-3 text-sm text-muted">Tools are checked by the backend on every call. The model cannot run shell commands or reach files outside an authorized workspace.</p>
         <table className="w-full text-left text-sm"><thead className="text-xs text-muted"><tr><th className="pb-1 font-medium">Tool</th><th className="pb-1 font-medium">Needs</th><th className="pb-1 font-medium">Confirmation</th></tr></thead>
           <tbody>{info.data?.tools.map((t) => <tr key={t.name} className="border-t border-line"><td className="py-1.5"><span className="font-mono text-xs">{t.name}</span><span className="block text-xs text-muted">{t.description}</span></td><td>{t.permissions.map((x) => <Badge key={x}>{x}</Badge>)}</td><td>{t.requires_confirmation ? "Required each time" : "Not needed"}</td></tr>)}</tbody></table>
+        </>}
       </Panel>
       <Panel title="Camera">
         <p className="text-sm">Browser permission: <Badge color={cam === "granted" ? "warn" : "neutral"}>{cam}</Badge></p>
