@@ -1,14 +1,10 @@
 # ORBIT — Your Personal AI Operating Layer
 
-
 **A private workspace for asking questions, organizing work, and learning how a project fits together.**
 
 ORBIT combines a chat assistant, user-controlled memory, task planning, protected local workspace tools, and a browser-based 3D learning scene. The backend keeps provider credentials and enforces account and workspace boundaries. When a hosted model is configured, ORBIT sends the request context needed for that task; file excerpts require redaction and explicit consent. Camera frames stay in the browser.
 
 ORBIT is intended for developers and students who want one place to work with project context, plan tasks, and explore software concepts. The repository was built for the NVIDIA x Nebius Personal AI hackathon track. It is a local development project; no public deployment is claimed.
-ORBIT is a local-first assistant for learning and working with your projects. It combines chat, reusable skills, approved memory, workspace tools, and an interactive Visual Learning Studio in one web app.
-
-The app runs on your computer: a React + TypeScript frontend talks to a FastAPI backend, which stores data in SQLite. You can try the interface in demo mode without an AI-provider account or API key.
 
 ## Contents
 
@@ -35,14 +31,17 @@ This table separates automated or local verification from features that still ne
 
 | Area | Current status |
 |---|---|
-| Backend API, auth, error handling, CORS, rate limits, audit | **Verified locally:** 91 backend tests passed, 2 skipped; Ruff passed. Fresh SQLite migration and smoke requests to `/health`, authenticated `/api/memory`, and `/api/schedule?date=today` passed. |
-| Frontend | **Verified:** TypeScript typecheck, 24 frontend tests, and production build passed. Route-based code splitting reduces initial load from 1.3 MB to ~249 kB (78 kB gzip); Three.js and MediaPipe load only when Visual Learning is opened. All eight route URLs returned the app shell over HTTP. Browser rendering and interaction have not been reviewed manually. |
+| Backend API, auth, error handling, CORS, rate limits, audit | **Verified locally:** 104 backend tests passed, 2 skipped; Ruff passed. Fresh SQLite migration and smoke requests to `/health`, authenticated `/api/memory`, and `/api/schedule?date=today` passed. |
+| Frontend | **Verified:** TypeScript typecheck, 52 frontend tests, and production build passed. Route-based code splitting; Three.js and MediaPipe load only when Visual Learning is opened. |
 | Database migrations | Alembic startup migration and SQLite metadata comparison are tested. PostgreSQL runtime has not been verified in this environment. |
-| Chat, built-in skills, scheduling, memory, workspace policy | Implemented and covered by tests using demo behavior or mocked provider calls. Hosted model output quality is not verified. |
-| Nebius and NVIDIA model gateway | Implemented. Live credentials, model IDs, and generation calls are not verified. Model IDs are intentionally configured by the user. |
-| Visual Learning scene and gestures | Scene, gesture classifier, and coordinate mapping are implemented; gesture unit tests pass. WebGL, camera permission, frame rate, and physical-device behavior are unverified. |
-| VS Code extension | A VSIX package is present. It has not been installed or manually exercised in VS Code. |
-| Deployment | Dockerfiles and compose packaging exist. No live deployment URL, managed database, or HTTPS site is available to verify. |
+| Chat, built-in skills, scheduling, memory, workspace policy | Implemented and covered by tests using demo behavior or mocked provider calls. Hosted model output quality requires a live key to verify. |
+| NVIDIA model gateway | **Implemented and tested:** task-based routing (PLANNER/FAST/EMBED), fallback chain, thinking control, streaming with reasoning/content separation, embeddings with input_type. Live model verification recorded in `docs/MODEL_VERIFICATION.md`. |
+| Nebius provider | Implemented as a configuration switch (`LLM_PROVIDER=nebius`). Live verification not possible; team could not complete card verification from India. See `FEEDBACK.md`. |
+| Visual Learning scene and gestures | Three built-in scenes + model-generated scenes for any searched system. Five pre-generated demo scenes (Uber, Netflix, ChatGPT, WhatsApp, Instagram) load instantly. |
+| ExplainDrawer (visual learning side chat) | **Implemented:** Explain button opens an in-page docked drawer that streams AI answers without leaving /visual. Follow-up questions supported. Conversations appear in AI Workspace history. |
+| Debug panel | **Implemented:** Settings → NVIDIA model telemetry shows provider, model, endpoint, latency, tokens, memories, tool calls per turn. |
+| "Try the demo" button | **Implemented:** one-click demo login on the sign-in screen. |
+| Deployment | `render.yaml`, `vercel.json`, `railway.json`, and Dockerfiles exist. No live public deployment URL verified. |
 
 ## Features and user journey
 
@@ -84,6 +83,66 @@ A safe first journey is:
 2. Open Visual Learning, select a scene component, and save it to Memory.
 3. Open Projects and authorize `examples/example-project` to explore local workspace features.
 4. Try chat and task planning. Demo responses are deterministic placeholders and are labeled as such.
+
+## How ORBIT uses NVIDIA
+
+ORBIT uses NVIDIA's hosted Nemotron API (`https://integrate.api.nvidia.com/v1`) as its default model provider. Every model call goes through a task-based router that selects the right model and controls reasoning.
+
+### Model routing
+
+| Task | Model | Why |
+|---|---|---|
+| Chat, explanations, 3D scene generation, planning | `MODEL_PLANNER` (`nvidia/nemotron-3.5-super-vl-120b-a12b`) | Best structured-JSON reliability; handles complex multi-part outputs |
+| Intent classification, memory importance gating, short replies | `MODEL_FAST` (`nvidia/nemotron-3.5-lightning-30b-a3b`) | ~10–50× lower latency than planner; reserves capacity for heavy work |
+| Memory and retrieval embeddings | `MODEL_EMBED` (`nvidia/nemotron-3.5-embed-1b`) | Asymmetric 2048-dim embeddings with `input_type` (query/passage) |
+| Emergency planner (non-JSON fallback) | `MODEL_FAST` (same) | Keeps the system responsive when the planner is unavailable |
+
+Routing is configured in `backend/app/services/model_gateway.py` (`model_for()` and `fallback_chain_for()`).
+
+### Thinking control
+
+JSON-producing tasks (scene generation, tool argument extraction, memory gating) use `chat_template_kwargs: { enable_thinking: false }` to suppress the reasoning preamble and get clean output. Conversational tasks enable thinking for higher-quality answers. Reasoning content (`reasoning_content` in streaming deltas and `message.reasoning_content` in non-streaming responses) is collected and shown only in the Settings debug panel (collapsed, labeled "reasoning trace") — never in the learner-facing chat.
+
+### Resilience fallback chain
+
+```
+MODEL_PLANNER
+  → on 429/5xx: MODEL_FALLBACK (nvidia/nemotron-3-super-120b-a12b)
+    → on 404/5xx: MODEL_FAST (non-JSON tasks only)
+      → "AI service temporarily unavailable" (tasks, memory, pre-cached scenes still work)
+```
+
+Each step first backs off 1 second on a 429, then advances. The chain is tested in `backend/tests/test_model_gateway.py`.
+
+### Streaming
+
+Chat uses WebSocket (`/ws/chat`) for streaming. The backend `_StreamingProvider` wraps the gateway's `stream_deltas()` and emits separate `token` and `reasoning_delta` events. The frontend collects `token` events for visible output and `reasoning_delta` events for the debug trace.
+
+### Embeddings
+
+`ModelGateway.embed()` calls `MODEL_EMBED` with the appropriate `input_type` (`"query"` for retrieval, `"passage"` for storage). If the embedding call fails, it falls back to a deterministic local hash-based vector of the same dimension so the app stays functional.
+
+### Debug panel
+
+Settings → "NVIDIA model telemetry — debug panel" shows: provider, endpoint host, model ID, latency (model + total), tokens (prompt + completion), retrieved memory IDs, and tool calls — per turn.
+
+---
+
+## Nebius status
+
+ORBIT is built for **Nebius Token Factory** as a configuration-only alternative to NVIDIA. The providers share the same OpenAI-compatible interface; switching requires exactly three environment variable changes:
+
+```dotenv
+LLM_PROVIDER=nebius
+NEBIUS_API_KEY=your-nebius-key
+NEBIUS_BASE_URL=https://api.tokenfactory.nebius.com/v1/
+```
+
+No code changes are needed. The model IDs map to whatever Nebius-compatible models are available on your account.
+
+**Why the demo runs on NVIDIA:** The team (India-based) could not complete the Nebius account card-verification step, which requires payment methods not supported for Indian accounts during the hackathon period. The demo and all model calls use NVIDIA's hosted API. The `LLM_PROVIDER=gemini` value fails startup with a clear error message; only `nvidia`, `nebius`, and `demo` are accepted. See `FEEDBACK.md` for detailed feedback on both platforms.
+
+---
 
 ## Technology
 
@@ -248,7 +307,7 @@ ORBIT_DEMO_MODE=true
 ORBIT_DATABASE_URL=sqlite:///./orbit-dev.db
 ```
 
-SQLite is suitable for local development and tests. For PostgreSQL, keep the example database URL and start the included database in the next step. For hosted model calls, choose `nebius` or `nvidia`, set its API key, and select model IDs returned by `scripts/list_models.py`.
+SQLite is suitable for local development and tests. For PostgreSQL, keep the example database URL and start the included database in the next step. For hosted model calls, NVIDIA is the default: set `NVIDIA_API_KEY`. Nebius is available as a configuration switch by setting `LLM_PROVIDER=nebius` and `NEBIUS_API_KEY`. Select model IDs returned by `scripts/list_models.py` when overriding the configured defaults.
 
 ### 2. Start PostgreSQL when using it
 
@@ -309,15 +368,17 @@ The backend reads `.env` from the working directory or its parent. The following
 
 | Variable | Purpose | Required? | Example / default |
 |---|---|---:|---|
-| `LLM_PROVIDER` | Select `nebius`, `nvidia`, or `demo`. | No | `nebius` in `.env.example`; choose `demo` for no model calls. |
+| `LLM_PROVIDER` | Select `nvidia`, `nebius`, or `demo`. | No | `nvidia` in `.env.example`; choose `demo` for no model calls. |
 | `NEBIUS_API_KEY` | Nebius Token Factory credential. | For Nebius | `your-nebius-key` |
 | `NEBIUS_BASE_URL` | Nebius OpenAI-compatible API root. | No | `https://api.tokenfactory.nebius.com/v1/` |
 | `NVIDIA_API_KEY` | NVIDIA API credential. | For NVIDIA | `your-nvidia-key` |
 | `NVIDIA_BASE_URL` | NVIDIA OpenAI-compatible API root. | No | `https://integrate.api.nvidia.com/v1` |
-| `MODEL_PLANNER` | Model for chat and planning/generation tasks. | For hosted generation | Select a valid ID using `scripts/list_models.py`. Alias `NEBIUS_MODEL` is accepted. |
-| `MODEL_FAST` | Optional fast model for short structured tasks. | No | Unset |
-| `MODEL_EMBED` | Optional remote embedding model. | No | Unset |
-| `ORBIT_EMBEDDING_DIMENSION` | Expected vector size for stored embeddings. | No | `384` |
+| `MODEL_PLANNER` | Primary model for heavy planning and generation tasks. | No | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| `MODEL_FAST` | Fast model for intent, memory gates, short replies, and non-JSON emergency fallback. | No | `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| `MODEL_TINY` | Optional small model ID. | No | `nvidia/nemotron-3.5-bolt-e4b` |
+| `MODEL_EMBED` | Remote embedding model. | No | `nvidia/nemotron-3.5-embed-1b` |
+| `MODEL_FALLBACK` | Second-choice planner model. | No | `nvidia/nemotron-3-super-120b-a12b` |
+| `ORBIT_EMBEDDING_DIMENSION` | Expected vector size for stored embeddings. | No | `2048` |
 | `ORBIT_EMBEDDING_FALLBACK_MODEL` | Local Sentence Transformers model used when remote embeddings are unavailable. | No | `.env.example` suggests `sentence-transformers/all-MiniLM-L6-v2`; package install is optional. |
 | `ORBIT_DATABASE_URL` | SQLAlchemy connection URL. | No for SQLite; yes for PostgreSQL | `postgresql+psycopg://orbit:orbit-dev-only@localhost:5432/orbit` |
 | `ORBIT_JWT_SECRET` | Stable signing secret for bearer tokens. | Recommended; required for stable production sessions | Leave blank only for local use; backend creates a process-only secret. |
@@ -356,7 +417,7 @@ The interactive OpenAPI page is available at `/api/docs` while the backend runs.
 
 | Method | Endpoint | Purpose | Authentication |
 |---|---|---|---|
-| `POST` | `/api/chat` | Run a chat/skill request. JSON: `message`, optional `conversation_id`, `skill`, `workspace_id`, `file_paths` (up to 5), `consent_external` (default false). | Bearer token; 30 requests/minute per client |
+| `POST` | `/api/chat` | Run a chat/skill request. JSON: `message`, optional `conversation_id`, `skill`, `workspace_id`, `file_paths` (up to 5), `consent_external` (default false). | Bearer token; 30 requests/minute per account |
 | `GET` | `/api/tools` | List agent tool catalog. | Bearer token |
 | `GET` | `/api/tool-permissions` | Read write-tool trust settings. | Bearer token |
 | `PATCH` | `/api/tool-permissions/{name}` | Change session trust for a writable tool. JSON: `trusted_for_session`. | Bearer token |
@@ -479,113 +540,68 @@ Known gaps: no server-side token revocation, no comprehensive security audit or 
 ## Tests and quality checks
 
 Run from the indicated directories:
-## What you can do
-
-- **Chat and skills:** Ask questions and use reusable skills that return structured responses. Memory is saved only with your approval.
-- **Visual Learning Studio:** Explore an interactive cloud-architecture scene, inspect nodes and connections, compare components, and step through a request flow. A diagram view is available if WebGL is unavailable.
-- **Workspace intelligence:** Authorize a specific folder to inspect and search files. Proposed file changes require your approval before anything is written.
-
-The workspace also includes projects, memory, skills, tasks, and settings screens.
-
-## Try it locally
-
-### Prerequisites
-
-- Python 3.11 or newer
-- Node.js 20 or newer, with npm
-- Windows PowerShell, macOS Terminal, or a Linux shell
-
-### 1. Configure demo mode
-
-From the repository root, copy the example settings file:
-
-**Windows PowerShell**
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
-
-**macOS / Linux**
-
-```bash
-cp .env.example .env
-```
-
-In `.env`, set `ORBIT_DEMO_MODE=true`. Leave `NEBIUS_API_KEY` blank. Demo mode returns clearly labeled sample responses and does not call an AI provider.
-
-### 2. Start the backend
-
-Open a terminal at the repository root.
-
-**Windows PowerShell**
-
-```powershell
-Set-Location backend
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app_factory --factory --reload --host 127.0.0.1 --port 8000
-```
-
-If you have Python 3.11 rather than 3.12, use `py -3.11` when creating the virtual environment.
-
-**macOS / Linux**
-
-```bash
-cp .env.example .env            # edit: NEBIUS_API_KEY=...  (or ORBIT_DEMO_MODE=true to try the UI)
-cd backend && python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-uvicorn app.main:app_factory --factory --reload     # http://127.0.0.1:8000/api/docs
-# new terminal
-cd frontend && npm install && npm run dev            # http://localhost:5173
-```
-Or run both with `scripts/dev.sh` after installing each. Never commit `.env`.
-
-**Environment variables:** `NEBIUS_API_KEY`, `NEBIUS_BASE_URL` (default `https://api.tokenfactory.nebius.com/v1/`), `NEBIUS_MODEL`, `ORBIT_DEMO_MODE`, `ORBIT_DATABASE_URL`, `ORBIT_ALLOWED_ORIGINS`, `ORBIT_MAX_FILE_BYTES`. Details in `.env.example`.
-
-**Tests:** see `docs/TESTING.md` (`pytest -q`, `ruff check`, `npm run typecheck`, `npm test`, `npm run build`).
-
-**Trying the workspace features safely:** authorize `examples/example-project` in Projects.
-
-## Troubleshooting
-- *"Backend not reachable":* start uvicorn on port 8000 (the Vite dev server proxies `/api`).
-- *Setup banner in chat:* no key and no demo mode set; edit `.env` and restart the backend.
-- *`provider_model_not_found`:* run `python scripts/list_models.py` and set `NEBIUS_MODEL`.
-- *`provider_empty_response`:* Nemotron on Token Factory is a reasoning model and can spend its budget thinking; retry.
-- *3D view blank:* WebGL is unavailable or disabled in the browser.
-- *Camera blocked:* allow it in the browser's site settings; it needs `localhost` or HTTPS.
-- *`workspace_too_broad`:* choose a project folder, not `/`, your home folder, or a top-level system folder.
-
-## Limitations
-Single user, no authentication on the local API yet (SEC-01). Redaction is pattern-based and incomplete. The model cannot call tools in this version. Camera recognition does not exist. Memory retrieval is keyword-based.
-
-## Tests and development
-
-Run backend checks from the repository root:
 
 ```bash
 cd backend
 pytest -q
 ruff check app tests
-```
 
-Run frontend checks from the repository root:
-
-```bash
-cd frontend
-npm ci
+cd ../frontend
 npm run typecheck
-npm run lint
 npm test
 npm run build
 ```
 
-Playwright smoke tests require a browser installation once:
+Backend tests use SQLite, mocked HTTP, and temporary folders; they do not require model credentials. Frontend tests use Vitest and jsdom; they do not verify real WebGL or camera behavior. The latest local run passed **104 backend tests (2 skipped), Ruff, TypeScript typecheck, 52 frontend tests, and the production build**. Route-based code splitting separates Three.js, MediaPipe, and vendor bundles so they load only when needed. Initial page load is ~249 kB (78 kB gzip); the Three.js chunk (927 kB / 255 kB gzip) loads only when Visual Learning is opened.
 
-```bash
-cd frontend
-npx playwright install chromium
-npm run test:e2e
-```
+For manual demo checks, use [`docs/TESTING.md`](docs/TESTING.md). Live model calls, physical camera behavior, browser rendering, and PostgreSQL deployment remain manual verification items.
 
-See [docs/TESTING.md](docs/TESTING.md) for test details, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system design, and [docs/CI_CD.md](docs/CI_CD.md) for the local CI and release workflows. The current feature status and planned work are tracked in [TASKS.md](TASKS.md).
+## Container packaging
+
+The repository has two compose files with different purposes:
+
+- `docker-compose.yml` starts only local PostgreSQL/pgvector for development.
+- `docker-compose.app.yml` builds the backend and frontend containers, serves the frontend through Nginx, and expects an external PostgreSQL connection. It does not provision that managed database or a public HTTPS endpoint.
+
+The app compose file defaults to NVIDIA and uses the configured Nemotron model IDs. Supply `NVIDIA_API_KEY` for the default provider, or set `LLM_PROVIDER=nebius` and `NEBIUS_API_KEY` when Nebius access is available. `ORBIT_DATABASE_URL`, `ORBIT_JWT_SECRET`, and `ORBIT_ALLOWED_ORIGINS` are required for deployment. Set secrets through a deployment secret manager. The backend container image runs Alembic and then Uvicorn. No live deployment has been tested.
+
+## Limitations and roadmap
+
+- Two curated architecture scenes are supported (three-tier web app, Amazon-like e-commerce) with structured system-design learning content; other subject tabs are planned placeholders.
+- A system-design skill is registered on the backend for interview-style architecture explanations via chat.
+- Live Nebius/NVIDIA calls, configured model IDs, hosted embedding behavior, and answer quality require separate verification.
+- Browser screens, WebGL, and camera performance have not been manually exercised across devices.
+- Demo mode is intentionally deterministic; memory retrieval in demo mode uses keyword matching.
+- Workspace redaction is pattern-based, and the app does not guarantee complete secret removal.
+- The packaged VS Code extension has not been tested in a real editor.
+- Database startup migrates Alembic-managed databases. A legacy SQLite file created before Alembic may need the documented reset procedure.
+- `TASKS.md` tracks additional project work; do not interpret every task as implemented.
+
+See [`TASKS.md`](TASKS.md), [`docs/GAP_ANALYSIS.md`](docs/GAP_ANALYSIS.md), and [`docs/SUBMISSION.md`](docs/SUBMISSION.md) for project tasks, gaps, and deployment/submission notes.
+
+## Troubleshooting
+
+- **Backend not reachable:** start Uvicorn on port 8000. Vite proxies API requests to that port.
+- **Chat setup banner:** select demo mode or configure the provider key and model IDs, then restart the backend.
+- **`model_not_configured` / `provider_model_not_found`:** set model IDs supported by the selected provider; use `scripts/list_models.py` to inspect the provider catalogue.
+- **`provider_empty_response`:** the provider returned no visible text; retry or review model/token settings.
+- **SQLite `table users already exists`, `no such column: memories.project_id`, or `no such table: schedule_blocks`:** this usually means the SQLite file was created before Alembic managed its schema, or a previous first migration stopped partway through. To keep the old file untouched, stop the backend and change `ORBIT_DATABASE_URL` in `.env` to a new SQLite filename, for example `sqlite:///./orbit-clean.db`; startup will create and migrate it. The path is relative to the backend working directory. The old database remains available for recovery. If you intend to reset and reseed instead, back up any data you need, set `ORBIT_DEMO_EMAIL` and `ORBIT_DEMO_PASSWORD` (at least 12 characters), then from the repository root run `backend\.venv\Scripts\python.exe scripts\reset_dev_db.py`. The reset deletes the configured database and WAL sidecars. Add `--yes` to skip its confirmation. For an Alembic-managed database you need to preserve, run `python -m app.db.migrate` from `backend/` instead.
+- **3D view is blank:** WebGL may be unavailable or disabled. Use the component list and mouse controls where possible.
+- **Camera unavailable:** camera access requires browser permission and a secure context such as `localhost` or HTTPS. Mouse/keyboard controls remain available.
+- **Hand tracking stopped ("below 8 FPS"):** the system waits 5 seconds for warm-up, then requires four consecutive 2-second windows below 8 FPS before stopping. A temporary dip won't terminate a usable session. If tracking stops, click "Try camera again" or use mouse/keyboard controls. Lower the camera resolution in `CameraPanel.tsx` if your device is slow.
+- **Pinch-to-grab not rotating the scene:** make sure your hand is visible to the camera and pinch firmly. The pinch maps to scene rotation while held. The mouse drag always works as an alternative.
+- **`workspace_too_broad`:** authorize a project folder rather than a filesystem root, home folder, or system directory.
+
+## Contributing
+
+1. Choose an item from `TASKS.md` and follow its acceptance criteria.
+2. Create a branch named `feat/<task-id>-short-name`.
+3. Before a pull request, run backend pytest/Ruff and frontend typecheck/tests/build (commands above).
+4. Add failure-case tests for security-sensitive changes to workspace policy, tools, redaction, or agent behavior.
+5. Never commit `.env`, credentials, local databases, or personal files. Do not use real credentials in tests.
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/TEAM_WORKFLOW.md`](docs/TEAM_WORKFLOW.md) for project conventions.
+
+## License and credits
+
+This project is licensed under the [MIT License](LICENSE). The project README credits Chirag for agent, backend, and security work, and Charanjeet for frontend, UX, and visual learning. Provider names and libraries are acknowledged here as integration dependencies; ORBIT does not claim affiliation with their maintainers.

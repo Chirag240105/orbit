@@ -1,5 +1,5 @@
 import { Link, Navigate } from "react-router-dom";
-import { SessionLoading, useDemoSession } from "../../app/AuthContext";
+import { readAuthToken } from "../../lib/api";
 
 const capabilities = [
   {
@@ -23,9 +23,7 @@ const capabilities = [
 ];
 
 export function LandingPage() {
-  const { status, notice } = useDemoSession();
-  if (status === "loading") return <SessionLoading />;
-  if (status === "authenticated") return <Navigate to="/home" replace />;
+  if (readAuthToken()) return <Navigate to="/home" replace />;
 
   return (
     <div className="min-h-screen overflow-hidden bg-bg">
@@ -36,12 +34,11 @@ export function LandingPage() {
         </Link>
         <nav aria-label="Account" className="flex items-center gap-3">
           <Link to="/login" className="rounded-md px-3 py-2 text-sm text-muted hover:text-text">Log in</Link>
-          <Link to="/login" state={{ intent: "get-started" }} className="rounded-md border border-line bg-surface px-4 py-2 text-sm font-medium hover:border-accent hover:text-accent">Get started <span aria-hidden="true">↗</span></Link>
+          <Link to="/register" className="rounded-md border border-line bg-surface px-4 py-2 text-sm font-medium hover:border-accent hover:text-accent">Get started <span aria-hidden="true">↗</span></Link>
         </nav>
       </header>
 
       <main id="main-content">
-        {notice && <p role="alert" className="mx-auto max-w-7xl px-5 pt-4 text-sm text-warn sm:px-8">{notice}</p>}
         <section className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 pb-20 pt-12 sm:px-8 lg:grid-cols-[1.05fr_.95fr] lg:gap-16 lg:pb-28 lg:pt-20">
           <div className="absolute -left-48 top-0 -z-0 h-96 w-96 rounded-full bg-accent/10 blur-3xl" aria-hidden="true" />
           <div className="relative z-10">
@@ -49,10 +46,10 @@ export function LandingPage() {
             <h1 className="max-w-3xl text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">Your Personal AI <span className="text-accent">Operating Layer</span></h1>
             <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg">Think with project context, build useful habits, and understand how systems fit together — with clear boundaries around what ORBIT can access.</p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/login" state={{ intent: "get-started" }} className="rounded-lg bg-accent px-5 py-3 text-sm font-semibold text-bg shadow-lg shadow-accent/10 transition-colors hover:brightness-110">Get started <span aria-hidden="true">→</span></Link>
+              <Link to="/register" className="rounded-lg bg-accent px-5 py-3 text-sm font-semibold text-bg shadow-lg shadow-accent/10 transition-colors hover:brightness-110">Get started <span aria-hidden="true">→</span></Link>
               <Link to="/login" className="rounded-lg border border-line bg-surface px-5 py-3 text-sm font-semibold hover:border-muted">Log in</Link>
             </div>
-            <p className="mt-4 max-w-md text-xs leading-5 text-muted">No account service is configured in this local build. Continue in demo mode to explore the interface; this local gate is not account authentication.</p>
+            <p className="mt-4 max-w-md text-xs leading-5 text-muted">Create a local account to get started. Demo mode uses deterministic responses and does not call an AI provider.</p>
           </div>
 
           <div className="relative mx-auto w-full max-w-xl">

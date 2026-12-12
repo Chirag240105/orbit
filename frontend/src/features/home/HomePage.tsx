@@ -3,17 +3,13 @@ import { ArrowRight, Brain, FolderGit2, MessageSquare, Search } from "lucide-rea
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useActiveWorkspace } from "../../app/WorkspaceContext";
-<<<<<<< HEAD
-import { Badge, EmptyState, ErrorState, PageHeader, Panel, Skeleton } from "../../components/ui";
-=======
 import { OrbitMark } from "../../components/Logo";
 import { Badge, Button, EmptyState, Panel, Skeleton } from "../../components/ui";
->>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
 import { api } from "../../lib/api";
 import { timeAgo } from "../../lib/format";
 import { subjects } from "../../vision/scenes";
 
-const EXAMPLES = ["Uber", "Netflix", "WhatsApp", "ChatGPT", "Google Search", "a stock exchange"];
+const EXAMPLES = ["Uber", "Netflix", "WhatsApp", "ChatGPT", "Slack", "a stock exchange"];
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -84,7 +80,7 @@ export function HomePage() {
 
       <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Panel title="Waiting for your approval">
-          {changes.isLoading || tasks.isLoading ? <Skeleton /> : changes.error ? <ErrorState error={changes.error} retry={() => changes.refetch()} /> : tasks.error ? <ErrorState error={tasks.error} retry={() => tasks.refetch()} /> : pending === 0 ? <p className="text-sm text-muted">Nothing is waiting. File changes and AI-proposed tasks appear here first.</p> : (
+          {changes.isLoading ? <Skeleton /> : pending === 0 ? <p className="text-sm text-muted">Nothing is waiting. File changes and AI-proposed tasks appear here first.</p> : (
             <ul className="space-y-2 text-sm">
               {changes.data?.map((c) => <li key={`c${c.id}`}><Link className="hover:underline" to="/projects"><Badge color="warn">File change</Badge> <span className="font-mono text-xs">{c.rel_path}</span></Link></li>)}
               {proposed.map((t) => <li key={`t${t.id}`}><Link className="hover:underline" to="/tasks"><Badge color="warn">Task</Badge> {t.title}</Link></li>)}
@@ -92,15 +88,10 @@ export function HomePage() {
           )}
         </Panel>
         <Panel title="Recent conversations">
-          {convs.isLoading ? <Skeleton /> : convs.error ? <ErrorState error={convs.error} retry={() => convs.refetch()} /> : convs.data?.length ? (
+          {convs.isLoading ? <Skeleton /> : convs.data?.length ? (
             <ul className="space-y-1.5 text-sm">{convs.data.slice(0, 5).map((c) => <li key={c.id} className="flex justify-between gap-3"><Link className="truncate hover:underline" to="/chat">{c.title}</Link><span className="shrink-0 text-xs text-muted">{timeAgo(c.updated_at)}</span></li>)}</ul>
           ) : <p className="text-sm text-muted">No conversations yet.</p>}
         </Panel>
-<<<<<<< HEAD
-        <Panel title="Projects" className="md:col-span-2">
-          {ws.isLoading ? <Skeleton /> : ws.error ? <ErrorState error={ws.error} retry={() => ws.refetch()} /> : ws.data?.length ? (
-            <ul className="grid gap-2 sm:grid-cols-2">{ws.data.map((w) => <li key={w.id}><Link to="/projects" onClick={() => setActiveId(w.id)} className="block rounded-md border border-line p-3 text-sm hover:border-accent"><span className="font-medium">{w.name}</span> <Badge color={w.allow_write ? "warn" : "ok"}>{w.allow_write ? "Read and write" : "Read only"}</Badge><span className="mt-1 block truncate font-mono text-xs text-muted">{w.path}</span></Link></li>)}</ul>
-=======
         <Panel title="Recently saved" action={<Link to="/memory" className="text-xs font-semibold text-accent hover:underline">All memories</Link>}>
           {memories.isLoading ? <Skeleton /> : memories.data?.length ? (
             <ul className="space-y-2.5 text-sm">{memories.data.slice(0, 4).map((m) => (
@@ -114,7 +105,6 @@ export function HomePage() {
         <Panel title="Projects" className="md:col-span-2 xl:col-span-3">
           {ws.isLoading ? <Skeleton /> : ws.data?.length ? (
             <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{ws.data.map((w) => <li key={w.id}><Link to="/projects" onClick={() => setActiveId(w.id)} className="block rounded-lg border border-line p-3 text-sm transition-colors hover:border-accent"><span className="font-medium">{w.name}</span> <Badge color={w.allow_write ? "warn" : "ok"}>{w.allow_write ? "Read and write" : "Read only"}</Badge><span className="mt-1 block truncate font-mono text-xs text-muted">{w.path}</span></Link></li>)}</ul>
->>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
           ) : <EmptyState title="No projects authorized">ORBIT can't see any of your files until you authorize a folder in Projects.</EmptyState>}
         </Panel>
       </div>

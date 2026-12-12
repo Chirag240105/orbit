@@ -1,106 +1,105 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { AuthProvider, DEMO_SESSION_STORAGE_KEY, RequireDemoSession } from "../src/app/AuthContext";
+import { WorkspaceProvider } from "../src/app/WorkspaceContext";
+import { Shell } from "../src/app/Shell";
 import { LandingPage } from "../src/features/home/LandingPage";
-import { LoginPage } from "../src/features/home/LoginPage";
-import { request } from "../src/lib/api";
+import { saveAuthToken } from "../src/lib/api";
 
-function Backend401Probe() {
-  useEffect(() => { void request("GET", "/health").catch(() => undefined); }, []);
-  return null;
+const jsonResponse = (status: number, data: unknown) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => data,
+}) as Response;
+
+function installFetch(authMe: () => Promise<Response>) {
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/auth/me")) return authMe();
+    if (url.endsWith("/workspaces")) return Promise.resolve(jsonResponse(200, []));
+    if (url.endsWith("/health")) return Promise.resolve(jsonResponse(200, { provider: { is_demo: true, configured: false, model: "demo" } }));
+    return Promise.resolve(jsonResponse(200, {}));
+  }));
 }
 
 function renderRoutes(initialPath: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <AuthProvider>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/home" element={<RequireDemoSession><Backend401Probe /><p>Protected workspace</p></RequireDemoSession>} />
-        </Routes>
-      </MemoryRouter>
-    </AuthProvider>,
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceProvider>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<Shell />} />
+            <Route path="/register" element={<Shell />} />
+            <Route element={<Shell />}>
+              <Route path="/home" element={<p>Protected workspace</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </WorkspaceProvider>
+    </QueryClientProvider>,
   );
 }
 
-describe("demo session routing", () => {
-  beforeEach(() => localStorage.clear());
-  afterEach(() => vi.unstubAllGlobals());
+describe("session validation and public landing", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  });
 
-  it("keeps protected content hidden until the stored session is resolved", async () => {
-    localStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify({ expiresAt: Date.now() + 60_000 }));
+  it("does not render protected content before a saved token is validated", async () => {
+    saveAuthToken("valid-token");
+    let resolveSession!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { resolveSession = resolve; });
+    installFetch(() => pending);
+
     renderRoutes("/home");
 
     expect(screen.getByRole("status")).toHaveTextContent("Checking your session");
     expect(screen.queryByText("Protected workspace")).not.toBeInTheDocument();
+    await act(async () => resolveSession(jsonResponse(200, { id: 1, email: "reader@example.test" })));
     expect(await screen.findByText("Protected workspace")).toBeInTheDocument();
   });
 
-  it("routes an existing demo session from the landing page to the workspace", async () => {
-    localStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify({ expiresAt: Date.now() + 60_000 }));
+  it("clears an invalid saved token without showing protected content", async () => {
+    saveAuthToken("expired-token");
+    installFetch(() => Promise.resolve(jsonResponse(401, { error: { code: "invalid_token", message: "Expired" } })));
+
     renderRoutes("/");
 
-    expect(await screen.findByText("Protected workspace")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Your Personal AI Operating Layer" })).not.toBeInTheDocument();
-  });
-
-  it("sends an expired session to login with a clear message", async () => {
-    localStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify({ expiresAt: Date.now() - 1 }));
-    renderRoutes("/home");
-
-    expect(await screen.findByRole("heading", { name: "Continue to ORBIT" })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("demo session expired");
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    expect(localStorage.getItem("orbit.accessToken")).toBeNull();
     expect(screen.queryByText("Protected workspace")).not.toBeInTheDocument();
   });
 
-  it("clears a malformed stored session without exposing protected content", async () => {
-    localStorage.setItem(DEMO_SESSION_STORAGE_KEY, "{not-json");
+  it("keeps the saved token and shows a retry message when the backend is unreachable", async () => {
+    saveAuthToken("saved-token");
+    installFetch(() => Promise.reject(new TypeError("offline")));
+
     renderRoutes("/home");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("saved demo session was invalid");
-    expect(localStorage.getItem(DEMO_SESSION_STORAGE_KEY)).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Can't verify your session" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(localStorage.getItem("orbit.accessToken")).toBe("saved-token");
     expect(screen.queryByText("Protected workspace")).not.toBeInTheDocument();
   });
 
-  it("enters demo mode from the public landing page", async () => {
-    renderRoutes("/");
-    fireEvent.click((await screen.findAllByRole("link", { name: "Get started" }))[0]);
-    fireEvent.click(await screen.findByRole("button", { name: "Continue in demo mode" }));
-
-    expect(await screen.findByText("Protected workspace")).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(DEMO_SESSION_STORAGE_KEY) ?? "{}").expiresAt).toBeGreaterThan(Date.now());
-  });
-
-  it("does not leave an active session when an API request returns 401", async () => {
-    localStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify({ expiresAt: Date.now() + 60_000 }));
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
-      ok: false,
-      status: 401,
-      json: async () => ({ error: { code: "authentication_required", message: "Unauthorized" } }),
-    }));
-    renderRoutes("/home");
-
-    expect(await screen.findByText("Protected workspace")).toBeInTheDocument();
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/health", expect.any(Object)));
-    expect(screen.getByText("Protected workspace")).toBeInTheDocument();
-  });
-});
-
-describe("public landing page", () => {
-  beforeEach(() => localStorage.clear());
-
-  it("describes the three capabilities and privacy boundaries with login actions", async () => {
+  it("shows a public landing page and routes get-started to registration", () => {
+    installFetch(() => Promise.resolve(jsonResponse(200, {})));
     renderRoutes("/");
 
-    expect(await screen.findByRole("heading", { name: "Your Personal AI Operating Layer" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Your Personal AI Operating Layer" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Chat & skills" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Visual Learning Studio" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Workspace intelligence" })).toBeInTheDocument();
     expect(screen.getByText(/approved memories only/i)).toBeInTheDocument();
     expect(screen.getByText(/authorized folders only/i)).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Log in" }).every((link) => link.getAttribute("href") === "/login")).toBe(true);
+    expect(screen.getAllByRole("link", { name: "Get started" }).every((link) => link.getAttribute("href") === "/register")).toBe(true);
     expect(screen.getByRole("img", { name: /three-tier cloud architecture preview/i })).toBeInTheDocument();
   });
 });

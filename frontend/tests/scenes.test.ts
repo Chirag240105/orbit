@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { componentKinds, ecommerceScene, kindLabels, kindOf, llmPlatformScene, matchCuratedSubject, subjects, threeTierScene, createTopicScene, stepsOf } from "../src/vision/scenes";
+import { componentKinds, ecommerceScene, findFlowPath, kindLabels, kindOf, llmPlatformScene, matchCuratedSubject, neighborsOf, subjects, threeTierScene, createTopicScene, stepsOf } from "../src/vision/scenes";
 
 function validateScene(scene: typeof threeTierScene) {
   const ids = new Set(scene.components.map((c) => c.id));
@@ -130,6 +130,12 @@ describe("LLM platform scene", () => {
       const d = Math.hypot(parts[i].position[0] - parts[j].position[0], parts[i].position[2] - parts[j].position[2]);
       expect(d).toBeGreaterThanOrEqual(2);
     }
+  });
+
+  it("finds direct neighbors and directed paths from typed connections", () => {
+    expect(neighborsOf(llmPlatformScene, "api-gateway")).toEqual(new Set(["api-gateway", "cdn", "auth", "ingest-queue"]));
+    expect(findFlowPath(llmPlatformScene, "user", "api-gateway")).toEqual(["user", "web-client", "cdn", "api-gateway"]);
+    expect(findFlowPath(llmPlatformScene, "api-gateway", "user")).toBeNull();
   });
 });
 

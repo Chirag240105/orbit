@@ -23,15 +23,11 @@ export function TasksPage() {
   const add = useMutation({ mutationFn: () => api.addTask({ title: title.trim(), priority, due: due || null }), onSuccess: () => { setTitle(""); setDue(""); refresh(); } });
   const patch = useMutation({ mutationFn: (v: { id: number; b: Partial<Task> }) => api.patchTask(v.id, v.b), onSuccess: refresh });
   const del = useMutation({ mutationFn: (id: number) => api.deleteTask(id), onSuccess: refresh });
-<<<<<<< HEAD
-  const mutationError = add.error ?? patch.error ?? del.error;
-=======
   const generate = useMutation({ mutationFn: () => api.generateSchedule({ request: planText.trim(), date: planDate }), onSuccess: setDraft });
   const decideSchedule = useMutation({
     mutationFn: (approve: boolean) => approve ? api.approveAction(draft!.pending_action_id) : api.rejectAction(draft!.pending_action_id),
     onSuccess: () => { setDraft(null); setPlanText(""); qc.invalidateQueries({ queryKey: ["schedule", planDate] }); refresh(); },
   });
->>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
   const proposed = data?.filter((t) => t.status === "proposed") ?? [];
 
   const Row = ({ t }: { t: Task }) => (
@@ -50,10 +46,6 @@ export function TasksPage() {
 
   return (
     <div>
-<<<<<<< HEAD
-      <PageHeader title="Tasks and Plans" description="Plans from the AI Workspace arrive here as proposals. Nothing becomes a task until you approve it." />
-      {mutationError && <div className="mb-4"><ErrorState error={mutationError} /></div>}
-=======
       <PageHeader title="Tasks and Plans" description="Turn a natural-language day plan into timed blocks, then approve before ORBIT saves tasks and schedule records." />
       <Panel title="Plan a day" className="mb-5">
         <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (planText.trim()) generate.mutate(); }}>
@@ -70,7 +62,6 @@ export function TasksPage() {
         </div>}
         <div className="mt-4 border-t border-line pt-3"><h3 className="text-sm font-semibold">Saved schedule · {planDate}</h3>{plan.isLoading ? <Skeleton className="mt-2 h-10" /> : plan.error ? <ErrorState error={plan.error} retry={() => plan.refetch()} /> : !plan.data?.length ? <p className="mt-2 text-sm text-muted">No saved blocks for this day.</p> : <ul className="mt-2 space-y-1">{plan.data.map((block) => <li key={block.id} className="text-sm"><b>{block.starts_at.slice(11, 16)}–{block.ends_at.slice(11, 16)}</b> · {block.title} <span className="text-xs text-muted">{block.rationale}</span></li>)}</ul>}</div>
       </Panel>
->>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
       {isLoading ? <Skeleton className="h-24" /> : error ? <ErrorState error={error} retry={() => refetch()} /> : (
         <>
           {proposed.length > 0 && (

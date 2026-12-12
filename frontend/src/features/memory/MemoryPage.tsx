@@ -56,42 +56,6 @@ export function MemoryPage() {
             <Search size={16} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input aria-label="Search memories" className={`${inputCls} pl-9`} placeholder="Search memories" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-<<<<<<< HEAD
-        </div>
-      </Panel>
-      {(add.error || patch.error || remove.error) && <div className="mb-4"><ErrorState error={add.error ?? patch.error ?? remove.error} /></div>}
-      <input aria-label="Search memories" className={`${inputCls} mb-4`} placeholder="Search memories" value={search} onChange={(e) => setSearch(e.target.value)} />
-      {isLoading ? <Skeleton className="h-20" /> : error ? <ErrorState error={error} retry={() => refetch()} /> : !data?.length ? (
-        <EmptyState title={search ? "No matches" : "Nothing remembered yet"}>{search ? "Try a different search." : "Add a memory above, or save one that ORBIT suggests in chat."}</EmptyState>
-      ) : (
-        <ul className="space-y-2">
-          {data.map((m) => (
-            <li key={m.id} className="rounded-lg border border-line bg-surface p-3">
-              {editing?.id === m.id ? (
-                <div className="space-y-2">
-                  <textarea aria-label="Edit memory" className={inputCls} rows={2} value={editing.content} onChange={(e) => setEditing({ id: m.id, content: e.target.value })} />
-                  <div className="flex gap-2"><Button variant="primary" disabled={!editing.content.trim()} onClick={() => patch.mutate({ id: m.id, b: { content: editing.content.trim() } })}>Save</Button><Button onClick={() => setEditing(null)}>Cancel</Button></div>
-                </div>
-              ) : (
-                <>
-                  <p className="text-sm">{m.content}</p>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                    <Badge>{m.type}</Badge><Badge>{m.source === "user" ? "You added" : "Suggested by ORBIT"}</Badge>
-                    {!m.confirmed && <Badge color="warn">Unconfirmed, not used</Badge>}
-                    <span>Updated {timeAgo(m.updated_at)}</span>
-                    <span className="ml-auto flex gap-1">
-                      {!m.confirmed && <Button variant="ghost" onClick={() => patch.mutate({ id: m.id, b: { confirmed: true } })}>Confirm</Button>}
-                      <Button variant="ghost" onClick={() => setEditing({ id: m.id, content: m.content })}>Edit</Button>
-                      <Button variant="ghost" onClick={() => setDel(m)}>Delete</Button>
-                    </span>
-                  </div>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-=======
           {isLoading ? <div className="grid gap-3 lg:grid-cols-2"><Skeleton className="h-24" /><Skeleton className="h-24" /></div> : error ? <ErrorState error={error} retry={() => refetch()} /> : !shown?.length ? (
             <EmptyState title={search || filter ? "No matches" : "Nothing remembered yet"}>{search || filter ? "Try a different search or filter." : "Add a memory, or press Remember on a part in Visual Learning."}</EmptyState>
           ) : (
@@ -125,7 +89,6 @@ export function MemoryPage() {
           )}
         </section>
       </div>
->>>>>>> bf89046a12c9dc0b1bcd6809d32a60b527b6d772
       <ConfirmDialog open={!!del} danger title={del === "all" ? "Delete all memories?" : "Delete this memory?"} body="This can't be undone." confirmLabel="Delete" onCancel={() => setDel(null)} onConfirm={() => remove.mutate()} />
     </div>
   );

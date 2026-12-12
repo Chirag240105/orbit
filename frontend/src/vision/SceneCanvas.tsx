@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Component, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import { kindOf, type Scene, type SceneComponent } from "./scenes";
+import { kindOf, neighborsOf, type Scene, type SceneComponent } from "./scenes";
 import type { HandTrackState } from "./CameraPanel";
 import { createPartMaterials, getGlowTexture, MotionContext, PartModel } from "./models";
 
@@ -12,7 +12,7 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
     return this.state.failed ? (
-      <div role="alert" className="flex h-full items-center justify-center p-6 text-center text-sm">The 3D view couldn't start. Your browser or device may not support WebGL. Try enabling hardware acceleration or another browser.</div>
+      <div role="alert" className="flex h-full items-center justify-center p-6 text-center text-sm">The 3D view couldn't start. Your browser or device may not support WebGL. Choose “Use list view” to explore the same architecture without WebGL.</div>
     ) : this.props.children;
   }
 }
@@ -489,6 +489,7 @@ export function SceneCanvas({ scene, selectedId, isolatedId, resetKey, onSelect,
   const registry = useMemo(() => new Map<string, THREE.Object3D>(), []);
   const [handHoverId, setHandHoverId] = useState<string | null>(null);
   const byId = Object.fromEntries(scene.components.map((c) => [c.id, c]));
+  const relatedIds = selectedId ? neighborsOf(scene, selectedId) : null;
   let edgeIndex = 0;
   return (
     <Boundary>
@@ -507,13 +508,15 @@ export function SceneCanvas({ scene, selectedId, isolatedId, resetKey, onSelect,
               <Zone members={scene.components.filter((c) => c.zone !== "internet")} all={scene.components} label="PRIVATE NETWORK · VPC" color="#5ccfe6" labelColor="#8fe3f2" pad={1.35} opacity={0.05} layer={0} />
               <Zone members={scene.components.filter((c) => c.zone === "gpu")} all={scene.components} label="GPU INFERENCE CLUSTER" color="#76b900" labelColor="#9fd94a" pad={1.15} opacity={0.07} layer={1} />
               {scene.components.flatMap((c) => c.connectsTo.map((t) => {
-                const related = isolatedId === c.id || isolatedId === t;
+                const related = isolatedId
+                  ? isolatedId === c.id || isolatedId === t
+                  : !selectedId || selectedId === c.id || selectedId === t;
                 return (
-                  <Flow key={`${c.id}-${t}`} from={c} to={byId[t]} index={edgeIndex++} emphasis={selectedId === c.id || selectedId === t} faded={!!isolatedId && !related} />
+                  <Flow key={`${c.id}-${t}`} from={c} to={byId[t]} index={edgeIndex++} emphasis={selectedId === c.id || selectedId === t} faded={!related} />
                 );
               }))}
               {scene.components.map((c, i) => (
-                <Part key={c.id} c={c} index={i} selected={selectedId === c.id} dimmed={!!isolatedId && isolatedId !== c.id} handHover={handHoverId === c.id} crowded={scene.components.length > 14} onSelect={() => onSelect(c.id)} />
+                <Part key={c.id} c={c} index={i} selected={selectedId === c.id} dimmed={isolatedId ? isolatedId !== c.id : !!relatedIds && !relatedIds.has(c.id)} handHover={handHoverId === c.id} crowded={scene.components.length > 14} onSelect={() => onSelect(c.id)} />
               ))}
             </group>
             <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.08} minDistance={4} maxDistance={34} maxPolarAngle={Math.PI / 2.15} onStart={() => { anim.current = null; }} />
